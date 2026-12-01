@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.6.9] - 2026-12-01
 
 ### Fixed
+- Sixel and iTerm2 pictures drawn over a painted background (a panel with `background` set) showed only a thin strip in 0.6.8. The text-over-picture repair compared cells with an empty cell, so the panel's background looked like text and every picture cell was sent as a blank right after the picture, wiping it. It now compares with the cells as the picture left them
 - The startup graphics query no longer swallows the first keypress when the terminal never answers (bare ptys, CI, scripted runs). textual-rs sends ratatui-image's query itself and polls stdin with a deadline instead of leaving a reader thread blocked on it. Detection rules are unchanged
 
 ### Changed

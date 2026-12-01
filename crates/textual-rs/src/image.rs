@@ -831,6 +831,8 @@ mod widget {
             grid: Rect,
             escape: String,
             parity: bool,
+            /// The grid's cells as the picture left them, row by row.
+            cells: Vec<(String, ratatui::style::Style)>,
         },
     }
 
@@ -1005,10 +1007,12 @@ mod widget {
                     grid,
                     escape,
                     parity,
+                    cells,
                 } => Some(FrameImage::Escape {
                     grid: *grid,
                     escape: escape.clone(),
                     parity: *parity,
+                    cells: cells.clone(),
                     pixels: self.pixels.clone(),
                 }),
                 Drawn::Cells => None,
@@ -1048,10 +1052,22 @@ mod widget {
                 parity = !parity;
             }
             self.last_escape.set((hash, parity));
+            // Snapshot the cells as the picture left them, so text drawn
+            // later can be told from what was there before (a panel
+            // background painted under the picture, say).
+            let cells = (grid.top()..grid.bottom())
+                .flat_map(|y| (grid.left()..grid.right()).map(move |x| (x, y)))
+                .map(|p| {
+                    buf.cell(p)
+                        .map(|c| (c.symbol().to_string(), c.style()))
+                        .unwrap_or_default()
+                })
+                .collect();
             *self.drawn.borrow_mut() = Drawn::Escape {
                 grid,
                 escape,
                 parity,
+                cells,
             };
             if let Some(record) = self.frame_record() {
                 ctx.frame_images.borrow_mut().push(record);
@@ -1261,6 +1277,7 @@ mod widget {
             grid: Rect,
             escape: String,
             parity: bool,
+            cells: Vec<(String, ratatui::style::Style)>,
             pixels: std::rc::Rc<RefCell<RgbaImage>>,
         },
     }
@@ -1279,8 +1296,9 @@ mod widget {
                     grid,
                     escape,
                     parity,
+                    cells,
                     pixels,
-                } => mend_escape(buf, *grid, escape, *parity, &pixels.borrow()),
+                } => mend_escape(buf, *grid, escape, *parity, cells, &pixels.borrow()),
             }
         }
     }
@@ -1290,12 +1308,20 @@ mod widget {
     /// text. Send text cells (after the picture: cells go out top-left
     /// first), give them a backdrop, nudge them when the picture changed so
     /// they're sent again, and keep the escape if text took its cell.
-    fn mend_escape(buf: &mut Buffer, grid: Rect, escape: &str, parity: bool, pixels: &RgbaImage) {
+    fn mend_escape(
+        buf: &mut Buffer,
+        grid: Rect,
+        escape: &str,
+        parity: bool,
+        before: &[(String, ratatui::style::Style)],
+        pixels: &RgbaImage,
+    ) {
         use ratatui::style::Color;
         let nudge = |c: Color| match c {
             Color::Rgb(r, g, b) if parity => Color::Rgb(r, g, b ^ 1),
             other => other,
         };
+        let full = grid;
         let grid = grid.intersection(buf.area);
         for y in grid.top()..grid.bottom() {
             for x in grid.left()..grid.right() {
@@ -1312,11 +1338,16 @@ mod widget {
                     let text = cell.symbol().to_string();
                     cell.set_symbol(&format!("\x1b7{escape}\x1b8{text}"));
                 } else {
-                    let is_text = cell.diff_option == CellDiffOption::Skip
-                        && (cell.symbol() != " "
-                            || cell.bg != Color::Reset
-                            || cell.fg != Color::Reset
-                            || !cell.modifier.is_empty());
+                    // Text is whatever changed since the picture was drawn.
+                    // Comparing with "empty" instead mistook a painted panel
+                    // background for text, sent every picture cell as a
+                    // blank and wiped the picture (0.6.8).
+                    let index =
+                        usize::from(y - full.y) * usize::from(full.width) + usize::from(x - full.x);
+                    let unchanged = before
+                        .get(index)
+                        .is_some_and(|(sym, style)| cell.symbol() == sym && cell.style() == *style);
+                    let is_text = cell.diff_option == CellDiffOption::Skip && !unchanged;
                     if !is_text {
                         continue;
                     }
@@ -1963,5 +1994,54 @@ mod widget_tests {
             "cursor not restored for the text: {:?}",
             &sym[sym.len().saturating_sub(10)..]
         );
+    }
+
+    #[test]
+    fn sixel_picture_over_a_painted_background_stays_skipped() {
+        // weather-tui's panels paint a background over their area before the
+        // picture renders. With no text at all, every picture cell must stay
+        // Skip, or blanks are sent after the picture and wipe it.
+        for protocol in [ProtocolType::Sixel, ProtocolType::Iterm2] {
+            let ctx = escape_ctx(protocol);
+            let (_, img, area) = kitty_scene();
+            let mut buf = Buffer::empty(area);
+            for y in 0..2 {
+                for x in 0..6 {
+                    buf.cell_mut((x, y))
+                        .unwrap()
+                        .set_bg(ratatui::style::Color::Rgb(20, 30, 60));
+                }
+            }
+            img.render(&ctx, area, &mut buf);
+            img.mend(&ctx, area, &mut buf);
+            let sent: Vec<_> = (0..2)
+                .flat_map(|y| (0..6).map(move |x| (x, y)))
+                .filter(|&p| p != (0, 0))
+                .filter(|&p| buf.cell(p).unwrap().diff_option != CellDiffOption::Skip)
+                .collect();
+            assert!(
+                sent.is_empty(),
+                "{protocol:?}: picture cells sent as text: {sent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_over_a_painted_background_is_still_found() {
+        let ctx = escape_ctx(ProtocolType::Sixel);
+        let (_, img, area) = kitty_scene();
+        let mut buf = Buffer::empty(area);
+        for y in 0..2 {
+            for x in 0..6 {
+                buf.cell_mut((x, y))
+                    .unwrap()
+                    .set_bg(ratatui::style::Color::Rgb(20, 30, 60));
+            }
+        }
+        img.render(&ctx, area, &mut buf);
+        buf.set_string(3, 1, "x", ratatui::style::Style::default());
+        img.mend(&ctx, area, &mut buf);
+        assert_ne!(buf.cell((3, 1)).unwrap().diff_option, CellDiffOption::Skip);
+        assert_eq!(buf.cell((4, 1)).unwrap().diff_option, CellDiffOption::Skip);
     }
 }
