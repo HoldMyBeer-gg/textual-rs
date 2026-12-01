@@ -167,7 +167,7 @@ mod widget {
     use ratatui_image::{Resize, StatefulImage};
 
     use crate::widget::context::AppContext;
-    use crate::widget::Widget;
+    use crate::widget::{Widget, WidgetId};
 
     /// A picture drawn with real pixels where the terminal supports it
     /// (Kitty, Sixel, iTerm2) and half blocks everywhere else.
@@ -180,10 +180,17 @@ mod widget {
     /// The encoded image is cached until the pixels or the area change, so a
     /// still picture costs nothing per frame. Every [`Image::set_rgba`]
     /// re-encodes and resends the whole picture.
+    ///
+    /// Sixel and iTerm2 pictures can't have text drawn over them, so while a
+    /// toast, the floating overlay (command palette, menus) or a modal screen
+    /// is showing, they draw as half blocks and return to pixels after.
     pub struct Image {
         pixels: RefCell<RgbaImage>,
         state: RefCell<Option<StatefulProtocol>>,
+        /// Half-block stand-in, used while something is drawn on top.
+        covered_state: RefCell<Option<StatefulProtocol>>,
         stale: Cell<bool>,
+        own_id: Cell<Option<WidgetId>>,
     }
 
     fn to_rgba(width: u32, height: u32, rgba: Vec<u8>) -> RgbaImage {
@@ -206,7 +213,9 @@ mod widget {
             Self {
                 pixels: RefCell::new(to_rgba(width, height, rgba)),
                 state: RefCell::new(None),
+                covered_state: RefCell::new(None),
                 stale: Cell::new(true),
+                own_id: Cell::new(None),
             }
         }
 
@@ -231,12 +240,35 @@ mod widget {
             "Image"
         }
 
+        fn on_mount(&self, id: WidgetId) {
+            self.own_id.set(Some(id));
+        }
+
         fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
             if area.width == 0 || area.height == 0 {
                 return;
             }
+            let stale = self.stale.replace(false);
+            if stale {
+                *self.covered_state.borrow_mut() = None;
+            }
+            let pixel_protocol = matches!(
+                ctx.image_protocol(),
+                crate::image::ImageProtocol::Sixel | crate::image::ImageProtocol::Iterm2
+            );
+            if pixel_protocol && something_on_top(self.own_id.get(), ctx) {
+                let mut covered = self.covered_state.borrow_mut();
+                let proto = covered.get_or_insert_with(|| {
+                    let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
+                    Picker::halfblocks().new_resize_protocol(img)
+                });
+                StatefulImage::default()
+                    .resize(Resize::Scale(None))
+                    .render(area, buf, proto);
+                return;
+            }
             let mut state = self.state.borrow_mut();
-            if self.stale.replace(false) || state.is_none() {
+            if stale || state.is_none() {
                 let fallback;
                 let picker = match ctx.image_picker.as_ref() {
                     Some(p) => p,
@@ -254,6 +286,21 @@ mod widget {
                     .render(area, buf, proto);
             }
         }
+    }
+
+    /// True while anything may be drawn over this widget: a toast, the
+    /// floating overlay, or a screen stacked above the one it lives on.
+    fn something_on_top(id: Option<WidgetId>, ctx: &AppContext) -> bool {
+        if ctx.active_overlay.borrow().is_some() || !ctx.toast_entries.borrow().is_empty() {
+            return true;
+        }
+        let Some(mut node) = id else {
+            return false;
+        };
+        while let Some(Some(parent)) = ctx.parent.get(node).copied() {
+            node = parent;
+        }
+        ctx.screen_stack.last() != Some(&node)
     }
 }
 

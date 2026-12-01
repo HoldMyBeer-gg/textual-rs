@@ -127,3 +127,112 @@ fn set_rgba_replaces_the_picture() {
     img.set_rgba(1, 1, vec![0, 255, 0, 255]);
     assert_eq!(img.dimensions(), (1, 1));
 }
+
+// ---------------------------------------------------------------------------
+// Overlays over pictures. Sixel and iTerm2 mark covered cells Skip, and text
+// drawn on a Skip cell never reaches the terminal, so anything drawn on top
+// must still show.
+// ---------------------------------------------------------------------------
+
+struct FullScreenPic;
+impl Widget for FullScreenPic {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "FullScreenPic"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        // 40x12 cells of 10x20 pixels is 400x240: a 5:3 picture fills it.
+        let px: Vec<u8> = std::iter::repeat([0u8, 128, 0, 255])
+            .take(50 * 30)
+            .flatten()
+            .collect();
+        vec![Box::new(Image::from_rgba(50, 30, px))]
+    }
+}
+
+fn full_screen(protocol: ImageProtocol) -> TestApp {
+    std::env::remove_var(textual_rs::image::PROTOCOL_ENV);
+    TestApp::from_app(
+        40,
+        12,
+        App::new(|| Box::new(FullScreenPic))
+            .with_css(
+                "FullScreenPic { layout-direction: vertical; } Image { width: 40; height: 12; }",
+            )
+            .with_image_protocol(protocol),
+    )
+}
+
+#[test]
+fn full_screen_picture_covers_the_toast_corner() {
+    let _env = env_lock();
+    let app = full_screen(ImageProtocol::Halfblocks);
+    let buf = app.buffer();
+    for (x, y) in [(39, 11), (20, 11), (39, 0)] {
+        // A solid colour is a space with that background.
+        assert_eq!(
+            buf.cell((x, y)).unwrap().bg,
+            Color::Rgb(0, 128, 0),
+            "({x},{y}) not covered"
+        );
+    }
+}
+
+#[test]
+fn toast_over_sixel_picture_is_visible() {
+    let _env = env_lock();
+    let mut app = full_screen(ImageProtocol::Sixel);
+    app.ctx().toast_info("Rain at 3pm");
+    app.process_event(textual_rs::event::AppEvent::RenderRequest);
+    let text = format!("{}", app.backend());
+    assert!(
+        text.contains("Rain at 3pm"),
+        "toast hidden under the picture:\n{text}"
+    );
+}
+
+#[test]
+fn toast_over_iterm2_picture_is_visible() {
+    let _env = env_lock();
+    let mut app = full_screen(ImageProtocol::Iterm2);
+    app.ctx().toast_info("Rain at 3pm");
+    app.process_event(textual_rs::event::AppEvent::RenderRequest);
+    let text = format!("{}", app.backend());
+    assert!(
+        text.contains("Rain at 3pm"),
+        "toast hidden under the picture:\n{text}"
+    );
+}
+
+#[test]
+fn sixel_picture_is_real_pixels_with_nothing_on_top() {
+    let _env = env_lock();
+    let app = full_screen(ImageProtocol::Sixel);
+    // No overlay: the picture is real Sixel, not the half-block stand-in.
+    let first = app.buffer().cell((0, 0)).unwrap().symbol().to_string();
+    assert!(
+        first.contains("\x1bP"),
+        "expected Sixel, got {:?}",
+        &first[..first.len().min(20)]
+    );
+}
+
+#[test]
+fn command_palette_over_sixel_picture_is_visible() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let _env = env_lock();
+    let mut app = full_screen(ImageProtocol::Sixel);
+    app.process_event(textual_rs::event::AppEvent::Key(KeyEvent::new(
+        KeyCode::Char('p'),
+        KeyModifiers::CONTROL,
+    )));
+    assert!(
+        app.ctx().active_overlay.borrow().is_some(),
+        "palette did not open"
+    );
+    // The palette clears its area (which resets Skip) before drawing, so it
+    // shows even over Sixel; this guards that. Toasts don't clear, which is
+    // what the toast tests above cover.
+    let text = format!("{}", app.backend());
+    assert!(text.contains("Command Palette"), "palette hidden:\n{text}");
+}
