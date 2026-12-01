@@ -606,6 +606,15 @@ async fn test_typing() {
 }
 ```
 
+`settle()` returns as soon as nothing is pending inside the app. Work that finishes elsewhere, such as a worker blocked in `spawn_blocking`, may still be running. Wait for the result itself with `settle_until`, which returns whether the condition came true before the timeout:
+
+```rust
+let loaded = pilot
+    .settle_until(|app| format!("{}", app.backend()).contains("Sunny"), Duration::from_secs(2))
+    .await;
+assert!(loaded);
+```
+
 ### Buffer Assertions
 
 Assert on rendered terminal content:

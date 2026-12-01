@@ -77,6 +77,38 @@ impl<'a> Pilot<'a> {
         self
     }
 
+    /// Settle repeatedly until `condition` holds, or give up after `timeout`.
+    ///
+    /// [`Pilot::settle`] returns as soon as nothing is pending in the app, so
+    /// work that finishes elsewhere (a worker waiting on `spawn_blocking`, a
+    /// timer, a channel) can still be running when it returns. This keeps
+    /// settling, with a short sleep between rounds, until the condition is
+    /// true. Returns whether it became true in time.
+    ///
+    /// ```ignore
+    /// assert!(pilot.settle_until(|app| app.ctx().focused_widget.is_some(),
+    ///                            Duration::from_secs(2)).await);
+    /// ```
+    pub async fn settle_until(
+        &mut self,
+        mut condition: impl FnMut(&TestApp) -> bool,
+        timeout: std::time::Duration,
+    ) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            self.settle().await;
+            if condition(self.test_app) {
+                return true;
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let pause = std::time::Duration::from_millis(5).min(deadline - now);
+            tokio::time::sleep(pause).await;
+        }
+    }
+
     /// Drain all pending events and reactive effects until quiescent.
     ///
     /// Yields to the tokio executor (allowing reactive effects to fire), then processes

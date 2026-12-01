@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-01
+
+### Added
+- `Pilot::settle_until(condition, timeout)`: settle repeatedly until a condition holds or the timeout passes, for work that finishes outside the event loop (a worker in `spawn_blocking`). Returns whether the condition came true
+
 ## [0.6.4] - 2026-12-01
 
 ### Fixed
