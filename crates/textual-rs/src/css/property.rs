@@ -217,6 +217,15 @@ fn parse_property_value<'i>(
     location: cssparser::SourceLocation,
 ) -> Result<Option<TcssValue>, ParseError<'i, PropertyParseError>> {
     match property_name {
+        "shadow" => {
+            if input.try_parse(|i| i.expect_ident_matching("none")).is_ok() {
+                Ok(Some(TcssValue::Bool(false)))
+            } else if let Some(var_name) = try_parse_variable(input) {
+                Ok(Some(TcssValue::Variable(var_name)))
+            } else {
+                Ok(Some(TcssValue::Color(parse_color(input)?)))
+            }
+        }
         "color" | "background" => {
             if let Some(var_name) = try_parse_variable(input) {
                 Ok(Some(TcssValue::Variable(var_name)))

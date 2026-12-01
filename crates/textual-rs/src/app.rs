@@ -1614,6 +1614,37 @@ fn apply_breakpoints(
     }
 }
 
+/// Darken the cells a widget's drop shadow falls on: two columns to the
+/// right from its second row down, and the row below shifted two columns
+/// right. Colours blend 60% toward `shadow`, so what's behind stays readable.
+fn paint_shadow(
+    rect: ratatui::layout::Rect,
+    shadow: crate::css::types::TcssColor,
+    buf: &mut ratatui::buffer::Buffer,
+) {
+    use ratatui::style::Color;
+    let Some(Color::Rgb(sr, sg, sb)) = crate::css::to_ratatui_color(&shadow) else {
+        return;
+    };
+    let blend = |c: Color| match c {
+        Color::Rgb(r, g, b) => {
+            let mix = |a: u8, s: u8| ((u16::from(a) * 2 + u16::from(s) * 3) / 5) as u8;
+            Color::Rgb(mix(r, sr), mix(g, sg), mix(b, sb))
+        }
+        // Unknown colours (terminal default, palette) become the shadow.
+        _ => Color::Rgb(sr, sg, sb),
+    };
+    let right = (rect.right()..rect.right().saturating_add(2))
+        .flat_map(|x| (rect.y + 1..rect.bottom().saturating_add(1)).map(move |y| (x, y)));
+    let below = (rect.x.saturating_add(2)..rect.right()).map(|x| (x, rect.bottom()));
+    for pos in right.chain(below) {
+        if let Some(cell) = buf.cell_mut(pos) {
+            let (fg, bg) = (blend(cell.fg), blend(cell.bg));
+            cell.set_fg(fg).set_bg(bg);
+        }
+    }
+}
+
 /// After every screen and overlay has drawn, repair pictures that had text
 /// drawn over them (see `Image::mend`).
 fn mend_frame_images(_ctx: &AppContext, _frame: &mut ratatui::Frame) {
@@ -1747,6 +1778,9 @@ fn render_widget_tree(
                         ctx.spinner_tick.get(),
                         ctx.skip_animations,
                     );
+                }
+                if let Some(shadow) = ctx.computed_styles.get(id).and_then(|cs| cs.shadow) {
+                    paint_shadow(rect, shadow, frame.buffer_mut());
                 }
             }
         }
