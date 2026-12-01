@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+Minor bump because a few public CSS types changed shape (see Changed).
+
 ### Added
 - `@media` queries on terminal size: `(width < 70)`, `<=`, `>`, `>=`, `=`, `min-`/`max-width`/`height`, joined with `and`, nestable
 - `App::with_horizontal_breakpoints` / `with_vertical_breakpoints` put a size class (e.g. `-narrow`, `-wide`) on the active screen
@@ -13,23 +17,88 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `AppContext::terminal_size`, updated before each cascade
 - `TestApp::from_app` and `TestApp::resize` for testing configured apps and resizes
 
-## [0.3.8] - 2026-03-28
+### Changed
+- `css::parser::Rule` has a new public `media` field; code that builds a `Rule` by hand must set it
+- `TcssParseError` has new variants `InvalidMediaQuery` and `UnsupportedAtRule`
+- `TcssRuleParser` is no longer a unit struct; build it with `TcssRuleParser::default()`
+- `AppContext` has a private field, so it can only be built with `AppContext::new()` / `default()`
+
+## [0.3.16] - 2026-04-11
+
+### Fixed
+- CI: formatting, clippy errors, and broken intra-doc links in `hyperlink.rs`
+
+### Changed
+- README: accurate widget list, Screens and Hyperlinks sections, missing examples
+- `textual-rs-macros` version aligned with `textual-rs`
+
+## [0.3.15] - 2026-04-11
+
+### Changed
+- `textual-rs` and `textual-rs-macros` published at the same version
+
+## [0.3.14] - 2026-04-11 [YANKED]
+
+### Added
+- `Label::with_class`, `Vertical::with_class`, `Horizontal::with_class` for per-instance CSS classes
+- `Button` reports its variant as a class (`.primary`, `.warning`, `.error`, `.success`)
+- `RenderingQuality` and graphics protocol detection (Kitty, Sixel, iTerm2) in terminal capabilities
+- `paint_chrome_with_caps` / `draw_border_with_caps`: Tall and McGugan borders fall back to ASCII on terminals without Unicode
+
+### Changed
+- `Vertical` and `Horizontal` hand their children to the tree through `compose()`; the public `children` field is gone
+- Crates split into `crates/textual-rs` and `crates/textual-rs-macros` with their own package metadata
+
+## [0.3.13] - 2026-03-30 [YANKED]
+
+### Added
+- `Command` description field, shown on a second line in the command palette
+
+## [0.3.12] - 2026-03-30 [YANKED]
+
+### Added
+- `LinkedSpan` / `LinkedLine` high-level API for OSC 8 hyperlinks
+
+### Fixed
+- OSC 8 hyperlinks are flushed from a side table after each frame instead of patched into cells
+- `Button` responds to mouse clicks
+
+## [0.3.11] - 2026-03-29 [YANKED]
+
+### Fixed
+- Modal screens focus their inner child when nothing inside is focusable
+
+## [0.3.10] - 2026-03-29 [YANKED]
+
+### Added
+- OSC 8 hyperlink support: `render_hyperlink` and clickable links in `Markdown`
+
+## [0.3.9] - 2026-03-28 [YANKED]
+
+### Fixed
+- Only modal screens render the screen stack beneath them; regular pushed screens fully replace the previous one
+
+### Changed
+- Guide covers `ScrollRegion`, `ctx.quit()`, and dispatch debugging
+
+
+## [0.3.8] - 2026-03-28 [YANKED]
 
 ### Fixed
 - README doc links now use absolute GitHub URLs so they resolve correctly from crates.io
 - `lib.rs` rustdoc links pointed to `github.com/user/textual-rs` — corrected to `jabberwock/textual-rs`
 
-## [0.3.7] - 2026-03-28
+## [0.3.7] - 2026-03-28 [YANKED]
 
 ### Added
 - `ScrollRegion` widget + `ScrollContent` trait — scrollable viewport for direct buffer rendering. Implement `ScrollContent` (two methods: `content_height` and `render_content`) to get keyboard/mouse scrolling and a sub-cell scrollbar without losing per-cell style control. Fills the gap where `ScrollView` only works for composed child widgets.
 
-## [0.3.6] - 2026-03-28
+## [0.3.6] - 2026-03-28 [YANKED]
 
 ### Added
 - `TEXTUAL_RS_DEBUG=1` enables dispatch tracing to stderr: logs the message type, the full widget bubble chain, where `Stop` was returned, or a dead-letter warning when no handler matched
 
-## [0.3.5] - 2026-03-28
+## [0.3.5] - 2026-03-28 [YANKED]
 
 ### Added
 - `AppContext::quit()` — request a clean exit from any widget or screen `on_action` handler
@@ -45,28 +114,28 @@ fn on_action(&self, action: &str, ctx: &AppContext) {
 }
 ```
 
-## [0.3.4] - 2026-03-28
+## [0.3.4] - 2026-03-28 [YANKED]
 
 ### Fixed
 - `Button` no longer collapses to height=2 under vertical space pressure — `min-height: 3` is now set alongside `height: 3` so Taffy enforces the floor
 
-## [0.3.3] - 2026-03-28
+## [0.3.3] - 2026-03-28 [YANKED]
 
 ### Changed
 - Removed hardcoded `q` → quit global key intercept from the event loop — quit behaviour is now the application's responsibility
 - Removed hardcoded `q Quit` hint from the `Footer` widget
 
-## [0.3.2] - 2026-03-28
+## [0.3.2] - 2026-03-28 [YANKED]
 
 ### Fixed
 - Screen-level key bindings (`key_bindings()` + `on_action`) now fire correctly in the live event loop — `run_async` was missing the screen-stack check present in `handle_key_event`, causing Esc/? and other screen bindings to be silently dropped unless screens also implemented `on_event`
 
-## [0.3.1] - 2026-03-28
+## [0.3.1] - 2026-03-28 [YANKED]
 
 ### Fixed
 - Corrected `repository` URL in crates.io metadata (both crates)
 
-## [0.3.0] - 2026-03-28 (v1.3 milestone)
+## [0.3.0] - 2026-03-28 (v1.3 milestone) [YANKED]
 
 ### Added
 - GitHub Actions CI (test on Linux, Windows, macOS; clippy + fmt checks)
