@@ -220,6 +220,9 @@ pub struct ComputedStyle {
     pub dock: Option<DockEdge>,
     /// Flex grow factor for proportional size allocation.
     pub flex_grow: f32,
+    /// Drop shadow colour, or `None`. The shadow falls 2 columns right and
+    /// 1 row down, over whatever is drawn behind the widget.
+    pub shadow: Option<TcssColor>,
     /// Flex shrink factor: how much the widget gives up when its parent is too
     /// small. 0 keeps its size. Defaults to 1.
     pub flex_shrink: f32,
@@ -258,6 +261,7 @@ impl Default for ComputedStyle {
             dock: None,
             flex_grow: 0.0,
             flex_shrink: 1.0,
+            shadow: None,
             grid_columns: None,
             grid_rows: None,
             hatch: None,
@@ -463,6 +467,11 @@ impl ComputedStyle {
                         self.flex_grow = v;
                     }
                 }
+                "shadow" => match decl.value {
+                    TcssValue::Color(c) => self.shadow = Some(c),
+                    TcssValue::Bool(false) => self.shadow = None,
+                    _ => {}
+                },
                 "flex-shrink" => {
                     if let TcssValue::Float(v) = decl.value {
                         self.flex_shrink = v;
