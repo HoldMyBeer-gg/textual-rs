@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-01
+
+### Added
+- `AppContext::set_interval(id, every)` and `set_timer(id, after)`: deliver `TimerTick` messages to a widget on a schedule, re-rendering after each. They return a `TimerHandle` (`id()`, `cancel()`, `is_finished()`) and stop when the widget unmounts. Missed ticks are skipped, not bunched
+
 ## [0.6.5] - 2026-12-01
 
 ### Added
