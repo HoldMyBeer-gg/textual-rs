@@ -15,6 +15,7 @@ Real pixel images. Minor bump because `TerminalCaps` gained public fields.
 - Protocol choice: `TEXTUAL_IMAGE_PROTOCOL` env var, then `App::with_image_protocol`, then a terminal query at startup
 - `AppContext::image_protocol()` and `AppContext::cell_pixel_size()`; `TerminalCaps::image_protocol` and `cell_pixel_size`
 - `textual_rs::image::ImageProtocol` and helpers, available without the feature
+- `Image::set_max_fps` / `with_max_fps`: frame cap per picture, newest frame wins; defaults 15 fps for Sixel and iTerm2 (5 in tmux), 30 for Kitty
 - `pixels` example (animated plasma, protocol readout, toast to test overlays)
 - CI tests and lints with the `images` feature
 
@@ -23,6 +24,10 @@ Real pixel images. Minor bump because `TerminalCaps` gained public fields.
 - Pixel pictures draw as half blocks while a toast, overlay or modal screen is on top (text drawn over them would be hidden or blank the row)
 - Each `Image` keeps one Kitty image id, so animation frames replace each other instead of filling Kitty's storage
 - The graphics query is skipped when a protocol is forced and on Windows, where an unanswered query swallows the first keypress
+- Kitty transmits name the placeholder grid size (`c=`, `r=`); without them Kitty squeezed the picture into one row
+- Kitty frames are always zlib-compressed
+- The half-block stand-in under overlays uses the real cell size and clears the area, so it fills the widget and leaves no old pixels behind
+- The startup terminal-capabilities line prints after exit under `TEXTUAL_RS_DEBUG=1`, instead of on top of the app's first row in debug builds
 - ratatui minimum is now 0.30.1
 
 ## [0.5.0] - 2026-12-01

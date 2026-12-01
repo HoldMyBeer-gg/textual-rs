@@ -195,6 +195,23 @@ mod tests {
 #[cfg(feature = "images")]
 pub use widget::Image;
 
+/// Default frame cap for a protocol. Sixel and iTerm2 resend the whole
+/// picture every frame and tmux drains them slowly, so they get the lowest
+/// caps; Kitty frames are compressed. Half blocks are ordinary cells.
+#[cfg(feature = "images")]
+pub(crate) fn default_max_fps(
+    protocol: ratatui_image::picker::ProtocolType,
+    in_tmux: bool,
+) -> Option<f32> {
+    use ratatui_image::picker::ProtocolType;
+    match protocol {
+        ProtocolType::Halfblocks => None,
+        ProtocolType::Kitty => Some(30.0),
+        ProtocolType::Sixel | ProtocolType::Iterm2 if in_tmux => Some(5.0),
+        ProtocolType::Sixel | ProtocolType::Iterm2 => Some(15.0),
+    }
+}
+
 #[cfg(feature = "images")]
 mod widget {
     use std::cell::{Cell, RefCell};
@@ -203,7 +220,7 @@ mod widget {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::widgets::StatefulWidget;
-    use ratatui_image::picker::{Capability, Picker, ProtocolType};
+    use ratatui_image::picker::{Picker, ProtocolType};
     use ratatui_image::protocol::kitty::StatefulKitty;
     use ratatui_image::protocol::{StatefulProtocol, StatefulProtocolType};
     use ratatui_image::{Resize, StatefulImage};
@@ -238,6 +255,10 @@ mod widget {
         /// under the same id replaces the old one in the terminal instead of
         /// piling up frames until Kitty's storage quota evicts them.
         kitty_id: u32,
+        /// Frame cap: `None` until set means the protocol's default; see
+        /// [`Image::set_max_fps`].
+        max_fps: Cell<Option<Option<f32>>>,
+        last_encode: Cell<Option<std::time::Instant>>,
     }
 
     /// A Kitty image id that no other picture in this process uses, and that
@@ -275,6 +296,8 @@ mod widget {
                 stale: Cell::new(true),
                 own_id: Cell::new(None),
                 kitty_id: next_kitty_id(),
+                max_fps: Cell::new(None),
+                last_encode: Cell::new(None),
             }
         }
 
@@ -286,6 +309,21 @@ mod widget {
         pub fn set_rgba(&self, width: u32, height: u32, rgba: Vec<u8>) {
             *self.pixels.borrow_mut() = to_rgba(width, height, rgba);
             self.stale.set(true);
+        }
+
+        /// Limit how often a new picture is sent to the terminal. Frames set
+        /// faster than this are held, and only the newest goes out. `None`
+        /// sends every frame. The default depends on the protocol: 15 fps for
+        /// Sixel and iTerm2 (5 inside tmux, which drains them slowly), 30 for
+        /// Kitty, no limit for half blocks.
+        pub fn set_max_fps(&self, fps: Option<f32>) {
+            self.max_fps.set(Some(fps));
+        }
+
+        /// Builder form of [`Image::set_max_fps`].
+        pub fn with_max_fps(self, fps: Option<f32>) -> Self {
+            self.set_max_fps(fps);
+            self
         }
 
         /// Current picture size in pixels.
@@ -318,34 +356,55 @@ mod widget {
             if pixel_protocol && something_on_top(self.own_id.get(), ctx) {
                 let mut covered = self.covered_state.borrow_mut();
                 let proto = covered.get_or_insert_with(|| {
+                    // Use the real cell size so the half-block picture has the
+                    // same shape, and so the same footprint, as the pixel one.
+                    let cell = ctx.cell_pixel_size().unwrap_or((10, 20));
+                    #[allow(deprecated)] // only way to give a picker a cell size
+                    let mut picker = Picker::from_fontsize(cell.into());
+                    picker.set_protocol_type(ProtocolType::Halfblocks);
                     let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
-                    Picker::halfblocks().new_resize_protocol(img)
+                    picker.new_resize_protocol(img)
                 });
+                // Reset the whole area first: wherever the half-block picture
+                // doesn't reach, the last pixel frame would otherwise stay.
+                for y in area.top()..area.bottom() {
+                    for x in area.left()..area.right() {
+                        if let Some(cell) = buf.cell_mut((x, y)) {
+                            cell.reset();
+                        }
+                    }
+                }
                 StatefulImage::default()
                     .resize(Resize::Scale(None))
                     .render(area, buf, proto);
                 return;
             }
             let mut state = self.state.borrow_mut();
-            if stale || state.is_none() {
-                let fallback;
-                let picker = match ctx.image_picker.as_ref() {
-                    Some(p) => p,
-                    None => {
-                        fallback = Picker::halfblocks();
-                        &fallback
-                    }
-                };
+            let fallback;
+            let picker = match ctx.image_picker.as_ref() {
+                Some(p) => p,
+                None => {
+                    fallback = Picker::halfblocks();
+                    &fallback
+                }
+            };
+            // A new picture waits until the frame cap allows it; the newest
+            // pixels are kept, and stay pending (stale) until then.
+            let cap = self.max_fps.get().unwrap_or_else(|| {
+                super::default_max_fps(picker.protocol_type(), picker.tmux_detected())
+            });
+            let too_soon = match (cap, self.last_encode.get()) {
+                (Some(fps), Some(last)) if fps > 0.0 => last.elapsed().as_secs_f32() < 1.0 / fps,
+                _ => false,
+            };
+            if state.is_none() || (stale && !too_soon) {
                 let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
                 *state = Some(if picker.protocol_type() == ProtocolType::Kitty {
                     // Same as picker.new_resize_protocol, but with our fixed id.
-                    let kitty = StatefulKitty::new(
-                        self.kitty_id,
-                        picker.tmux_detected(),
-                        picker
-                            .capabilities()
-                            .contains(&Capability::KittyCompression),
-                    );
+                    // Always zlib: every Kitty that speaks Unicode placeholders
+                    // accepts o=z, and raw RGBA at animation rates is megabytes
+                    // a second (more than tmux passes through comfortably).
+                    let kitty = StatefulKitty::new(self.kitty_id, picker.tmux_detected(), true);
                     StatefulProtocol::new(
                         img,
                         picker.font_size(),
@@ -355,12 +414,39 @@ mod widget {
                 } else {
                     picker.new_resize_protocol(img)
                 });
+                self.last_encode.set(Some(std::time::Instant::now()));
+            } else if stale {
+                self.stale.set(true);
             }
             if let Some(proto) = state.as_mut() {
                 StatefulImage::default()
                     .resize(Resize::Scale(None))
                     .render(area, buf, proto);
+                if matches!(proto.protocol_type(), StatefulProtocolType::Kitty(_)) {
+                    let grid = proto.size_for(Resize::Scale(None), area.as_size());
+                    add_kitty_placement_size(
+                        buf,
+                        area,
+                        grid.width.min(area.width),
+                        grid.height.min(area.height),
+                    );
+                }
             }
+        }
+    }
+
+    /// ratatui-image 11 transmits Kitty pictures for Unicode placeholders
+    /// without `c=` and `r=`, and Kitty then squeezes the picture into one
+    /// row. Name the placeholder grid's size in the transmit header.
+    fn add_kitty_placement_size(buf: &mut Buffer, area: Rect, cols: u16, rows: u16) {
+        const HEADER: &str = "a=T,U=1,";
+        let Some(cell) = buf.cell_mut((area.x, area.y)) else {
+            return;
+        };
+        let symbol = cell.symbol();
+        if symbol.contains(HEADER) && !symbol.contains(",c=") {
+            let patched = symbol.replacen(HEADER, &format!("{HEADER}c={cols},r={rows},"), 1);
+            cell.set_symbol(&patched);
         }
     }
 
@@ -429,7 +515,8 @@ mod widget_tests {
     fn encoding_is_cached_until_pixels_change() {
         let ctx = ctx_with(ProtocolType::Sixel);
         let area = Rect::new(0, 0, 4, 2);
-        let img = checker();
+        // About caching, not timing: no frame cap.
+        let img = checker().with_max_fps(None);
         let mut a = Buffer::empty(area);
         img.render(&ctx, area, &mut a);
         let first = a.cell((0, 0)).unwrap().symbol().to_string();
@@ -466,7 +553,7 @@ mod widget_tests {
     fn kitty_keeps_one_image_id_across_frames() {
         let ctx = ctx_with(ProtocolType::Kitty);
         let area = Rect::new(0, 0, 4, 2);
-        let img = checker();
+        let img = checker().with_max_fps(None);
         let mut a = Buffer::empty(area);
         img.render(&ctx, area, &mut a);
         // Kitty placeholders carry the image id in their foreground colour.
@@ -486,5 +573,93 @@ mod widget_tests {
             id_a,
             "two pictures need two ids"
         );
+    }
+
+    fn first_symbol(img: &Image, ctx: &AppContext, area: Rect) -> String {
+        let mut buf = Buffer::empty(area);
+        img.render(ctx, area, &mut buf);
+        buf.cell((area.x, area.y)).unwrap().symbol().to_string()
+    }
+
+    #[test]
+    fn kitty_transmit_names_the_placement_size() {
+        // Without c= and r= Kitty fits the picture into a single row.
+        let ctx = ctx_with(ProtocolType::Kitty);
+        let area = Rect::new(0, 0, 8, 4);
+        // 8x4 cells of 10x20 px is 80x80: a square picture fills it exactly.
+        let img = Image::from_rgba(8, 8, vec![200; 8 * 8 * 4]);
+        let sym = first_symbol(&img, &ctx, area);
+        assert!(sym.contains("a=T,U=1,"), "no transmit in first cell");
+        assert!(
+            sym.contains(",c=8,r=4,"),
+            "placement size missing: {}",
+            &sym[..sym.len().min(80)]
+        );
+    }
+
+    #[test]
+    fn kitty_transmit_is_compressed() {
+        let ctx = ctx_with(ProtocolType::Kitty);
+        let sym = first_symbol(&checker(), &ctx, Rect::new(0, 0, 4, 2));
+        assert!(
+            sym.contains("o=z,"),
+            "expected zlib: {}",
+            &sym[..sym.len().min(80)]
+        );
+    }
+
+    #[test]
+    fn overlay_fallback_fills_the_area_with_the_real_cell_aspect() {
+        use crate::widget::toast::ToastSeverity;
+        // Cells 9x20 px: a 900x560 picture is 100x28 cells. Half blocks at
+        // the default 10x20 would only cover 90 columns.
+        let mut ctx = ctx_with(ProtocolType::Sixel);
+        ctx.terminal_caps.image_protocol = crate::image::ImageProtocol::Sixel;
+        ctx.terminal_caps.cell_pixel_size = Some((9, 20));
+        ctx.toast("up", ToastSeverity::Info, 10_000);
+        let area = Rect::new(0, 0, 100, 28);
+        let img = Image::from_rgba(90, 56, vec![255; 90 * 56 * 4]);
+        let mut buf = Buffer::empty(area);
+        // Stale content from an earlier Sixel frame must not survive.
+        buf.cell_mut((99, 27)).unwrap().set_symbol("X");
+        img.render(&ctx, area, &mut buf);
+        assert_eq!(
+            buf.cell((99, 0)).unwrap().bg,
+            ratatui::style::Color::Rgb(255, 255, 255),
+            "right edge not filled"
+        );
+        assert_ne!(
+            buf.cell((99, 27)).unwrap().symbol(),
+            "X",
+            "old content left in the area"
+        );
+    }
+
+    #[test]
+    fn pixel_frames_are_capped_and_the_newest_wins() {
+        let ctx = ctx_with(ProtocolType::Sixel);
+        let area = Rect::new(0, 0, 4, 2);
+        let img = checker();
+        img.set_max_fps(Some(1.0));
+        let first = first_symbol(&img, &ctx, area);
+        // A new frame inside the same second is held back...
+        img.set_rgba(1, 1, vec![255, 0, 0, 255]);
+        assert_eq!(first_symbol(&img, &ctx, area), first, "frame sent too soon");
+        // ...and with no cap it goes out at once.
+        img.set_max_fps(None);
+        assert_ne!(
+            first_symbol(&img, &ctx, area),
+            first,
+            "held frame never sent"
+        );
+    }
+
+    #[test]
+    fn default_cap_is_lower_for_sixel_in_tmux() {
+        assert_eq!(default_max_fps(ProtocolType::Sixel, false), Some(15.0));
+        assert_eq!(default_max_fps(ProtocolType::Sixel, true), Some(5.0));
+        assert_eq!(default_max_fps(ProtocolType::Iterm2, true), Some(5.0));
+        assert_eq!(default_max_fps(ProtocolType::Kitty, true), Some(30.0));
+        assert_eq!(default_max_fps(ProtocolType::Halfblocks, true), None);
     }
 }

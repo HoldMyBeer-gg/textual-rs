@@ -860,7 +860,9 @@ Some terminals get special handling. Konsole and WezTerm are refused Kitty and S
 
 ### Animation
 
-`image.set_rgba(width, height, pixels)` replaces the picture from any handler or `render`; it is re-encoded on the next frame. A still picture is encoded once. Sixel and iTerm2 resend the whole picture every frame, so cap the frame rate (15 fps is a good start). Kitty keeps one image id per `Image`, so new frames replace the old one in the terminal.
+`image.set_rgba(width, height, pixels)` replaces the picture from any handler or `render`. A still picture is encoded once. Each `Image` caps how often a new picture goes to the terminal; frames set faster are held and only the newest is sent. Defaults: 15 fps for Sixel and iTerm2 (5 inside tmux, which drains them slowly), 30 for Kitty, no cap for half blocks. Change it with `image.set_max_fps(Some(10.0))`, or `None` for no cap.
+
+Kitty frames are zlib-compressed and keep one image id per `Image`, so new frames replace the old one in the terminal.
 
 ### Overlays
 
@@ -973,7 +975,7 @@ There is no global `q` binding — quit behaviour is the application's responsib
 
 ### Dispatch tracing
 
-Set `TEXTUAL_RS_DEBUG=1` to log every message dispatch to stderr:
+Set `TEXTUAL_RS_DEBUG=1` to log every message dispatch to stderr, and to print the detected terminal capabilities (including the image protocol and cell size) when the app exits:
 
 ```
 TEXTUAL_RS_DEBUG=1 cargo run

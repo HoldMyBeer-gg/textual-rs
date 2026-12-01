@@ -483,7 +483,13 @@ impl App {
         init_panic_hook();
         let rt = Builder::new_current_thread().enable_all().build()?;
         let local = LocalSet::new();
-        local.block_on(&rt, self.run_async())
+        let result = local.block_on(&rt, self.run_async());
+        // After the terminal is restored, so it lands in the shell, not on top
+        // of the app's first row. Includes the image protocol detected at start.
+        if std::env::var_os("TEXTUAL_RS_DEBUG").is_some() {
+            eprintln!("[textual-rs] Terminal: {:?}", self.ctx.terminal_caps);
+        }
+        result
     }
 
     async fn run_async(&mut self) -> Result<()> {
@@ -503,9 +509,6 @@ impl App {
         self.init_images_headless();
         let backend = CrosstermBackend::new(std::io::stdout());
         let mut terminal = Terminal::new(backend)?;
-
-        #[cfg(debug_assertions)]
-        eprintln!("[textual-rs] Terminal: {:?}", self.ctx.terminal_caps);
 
         let (tx, rx) = flume::unbounded::<AppEvent>();
 
