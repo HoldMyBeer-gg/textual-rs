@@ -235,3 +235,29 @@ fn command_palette_over_sixel_picture_is_visible() {
     let text = format!("{}", app.backend());
     assert!(text.contains("Command Palette"), "palette hidden:\n{text}");
 }
+
+#[test]
+fn toast_over_kitty_picture_leaves_no_broken_placeholder_rows() {
+    let _env = env_lock();
+    let mut app = full_screen(ImageProtocol::Kitty);
+    // Before: real Kitty placeholders (U+10EEEE).
+    let placeholders = |app: &TestApp| {
+        let buf = app.buffer();
+        (0..12)
+            .flat_map(|y| (0..40).map(move |x| (x, y)))
+            .filter(|&p| buf.cell(p).unwrap().symbol().starts_with('\u{10EEEE}'))
+            .count()
+    };
+    assert!(
+        placeholders(&app) > 0,
+        "expected Kitty placeholders before the toast"
+    );
+
+    app.ctx().toast_info("Rain at 3pm");
+    app.process_event(textual_rs::event::AppEvent::RenderRequest);
+    let text = format!("{}", app.backend());
+    assert!(text.contains("Rain at 3pm"), "toast hidden:\n{text}");
+    // Text breaks a placeholder run and Kitty blanks the rest of the row, so
+    // while the toast is up the picture is half blocks, no placeholders.
+    assert_eq!(placeholders(&app), 0, "placeholders left under the toast");
+}

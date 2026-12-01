@@ -162,8 +162,9 @@ mod widget {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::widgets::StatefulWidget;
-    use ratatui_image::picker::Picker;
-    use ratatui_image::protocol::StatefulProtocol;
+    use ratatui_image::picker::{Capability, Picker, ProtocolType};
+    use ratatui_image::protocol::kitty::StatefulKitty;
+    use ratatui_image::protocol::{StatefulProtocol, StatefulProtocolType};
     use ratatui_image::{Resize, StatefulImage};
 
     use crate::widget::context::AppContext;
@@ -181,9 +182,10 @@ mod widget {
     /// still picture costs nothing per frame. Every [`Image::set_rgba`]
     /// re-encodes and resends the whole picture.
     ///
-    /// Sixel and iTerm2 pictures can't have text drawn over them, so while a
-    /// toast, the floating overlay (command palette, menus) or a modal screen
-    /// is showing, they draw as half blocks and return to pixels after.
+    /// Pixel pictures don't mix with text drawn on top (Sixel and iTerm2 hide
+    /// it, Kitty blanks the rest of the row), so while a toast, the floating
+    /// overlay (command palette, menus) or a modal screen is showing, they
+    /// draw as half blocks and return to pixels after.
     pub struct Image {
         pixels: RefCell<RgbaImage>,
         state: RefCell<Option<StatefulProtocol>>,
@@ -191,6 +193,21 @@ mod widget {
         covered_state: RefCell<Option<StatefulProtocol>>,
         stale: Cell<bool>,
         own_id: Cell<Option<WidgetId>>,
+        /// Kitty image id, fixed for this picture's life: sending a new frame
+        /// under the same id replaces the old one in the terminal instead of
+        /// piling up frames until Kitty's storage quota evicts them.
+        kitty_id: u32,
+    }
+
+    /// A Kitty image id that no other picture in this process uses, and that
+    /// is unlikely to clash with another program's in the same terminal.
+    fn next_kitty_id() -> u32 {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let seed = std::process::id().wrapping_mul(2_654_435_761);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        // Never 0: Kitty treats id 0 as "no id".
+        (seed ^ n.wrapping_mul(0x9E37_79B9)).max(1)
     }
 
     fn to_rgba(width: u32, height: u32, rgba: Vec<u8>) -> RgbaImage {
@@ -216,6 +233,7 @@ mod widget {
                 covered_state: RefCell::new(None),
                 stale: Cell::new(true),
                 own_id: Cell::new(None),
+                kitty_id: next_kitty_id(),
             }
         }
 
@@ -252,10 +270,10 @@ mod widget {
             if stale {
                 *self.covered_state.borrow_mut() = None;
             }
-            let pixel_protocol = matches!(
-                ctx.image_protocol(),
-                crate::image::ImageProtocol::Sixel | crate::image::ImageProtocol::Iterm2
-            );
+            // Sixel and iTerm2 mark covered cells Skip, so text on top never
+            // shows; Kitty placeholders blank the rest of a row once text
+            // breaks them. Either way, half blocks while something is on top.
+            let pixel_protocol = ctx.image_protocol() != crate::image::ImageProtocol::Halfblocks;
             if pixel_protocol && something_on_top(self.own_id.get(), ctx) {
                 let mut covered = self.covered_state.borrow_mut();
                 let proto = covered.get_or_insert_with(|| {
@@ -278,7 +296,24 @@ mod widget {
                     }
                 };
                 let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
-                *state = Some(picker.new_resize_protocol(img));
+                *state = Some(if picker.protocol_type() == ProtocolType::Kitty {
+                    // Same as picker.new_resize_protocol, but with our fixed id.
+                    let kitty = StatefulKitty::new(
+                        self.kitty_id,
+                        picker.tmux_detected(),
+                        picker
+                            .capabilities()
+                            .contains(&Capability::KittyCompression),
+                    );
+                    StatefulProtocol::new(
+                        img,
+                        picker.font_size(),
+                        None,
+                        StatefulProtocolType::Kitty(kitty),
+                    )
+                } else {
+                    picker.new_resize_protocol(img)
+                });
             }
             if let Some(proto) = state.as_mut() {
                 StatefulImage::default()
@@ -384,5 +419,31 @@ mod widget_tests {
         let img = Image::from_rgba(1, 2, vec![255, 255, 255, 255, 0, 0, 0, 255]);
         img.render(&ctx, area, &mut buf);
         assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "▀");
+    }
+
+    #[test]
+    fn kitty_keeps_one_image_id_across_frames() {
+        let ctx = ctx_with(ProtocolType::Kitty);
+        let area = Rect::new(0, 0, 4, 2);
+        let img = checker();
+        let mut a = Buffer::empty(area);
+        img.render(&ctx, area, &mut a);
+        // Kitty placeholders carry the image id in their foreground colour.
+        let id_a = a.cell((1, 0)).unwrap().fg;
+
+        img.set_rgba(1, 1, vec![255, 0, 0, 255]);
+        let mut b = Buffer::empty(area);
+        img.render(&ctx, area, &mut b);
+        let id_b = b.cell((1, 0)).unwrap().fg;
+        assert_eq!(id_a, id_b, "a new frame must reuse the picture's id");
+
+        let other = checker();
+        let mut c = Buffer::empty(area);
+        other.render(&ctx, area, &mut c);
+        assert_ne!(
+            c.cell((1, 0)).unwrap().fg,
+            id_a,
+            "two pictures need two ids"
+        );
     }
 }
