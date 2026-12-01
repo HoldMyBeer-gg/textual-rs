@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-01
+
+### Added
+- Text over Kitty pictures: draw the picture, then text, in the same render. After the frame the app gives each text cell the average colour of the pixels under it (unless the text set its own background), restarts the placeholder run after the text, and moves the image transmit if the text covered the picture's first cell. `Image::mend` does the same by hand. Sixel and iTerm2 still hide text drawn over a picture
+- The `pixels` example draws a line of text on the plasma
+
 ## [0.6.6] - 2026-12-01
 
 ### Added
