@@ -82,6 +82,7 @@ pub mod command;
 pub mod css;
 pub mod event;
 pub mod hyperlink;
+pub mod image;
 pub mod layout;
 pub mod reactive;
 pub mod terminal;
@@ -92,6 +93,8 @@ pub mod worker;
 pub use app::App;
 pub use event::AppEvent;
 pub use hyperlink::{LinkedLine, LinkedSpan};
+#[cfg(feature = "images")]
+pub use image::Image;
 pub use testing::pilot::Pilot;
 pub use testing::TestApp;
 pub use widget::{Widget, WidgetId};

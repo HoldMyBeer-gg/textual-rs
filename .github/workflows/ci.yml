@@ -49,6 +49,9 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      - name: Run tests with pixel images
+        run: cargo test --workspace --features textual-rs/images
+
   docs:
     name: Docs
     runs-on: ubuntu-latest
@@ -90,3 +93,6 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy with pixel images
+        run: cargo clippy --workspace --all-targets --features textual-rs/images -- -D warnings

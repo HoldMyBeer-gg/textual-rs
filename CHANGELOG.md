@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+Real pixel images. Minor bump because `TerminalCaps` gained public fields.
+
+### Added
+- `images` cargo feature with an `Image` widget: RGBA pixels drawn over Kitty, Sixel or iTerm2 through ratatui-image, half blocks elsewhere
+- Protocol choice: `TEXTUAL_IMAGE_PROTOCOL` env var, then `App::with_image_protocol`, then a terminal query at startup
+- `AppContext::image_protocol()` and `AppContext::cell_pixel_size()`; `TerminalCaps::image_protocol` and `cell_pixel_size`
+- `textual_rs::image::ImageProtocol` and helpers, available without the feature
+- `Image::set_max_fps` / `with_max_fps`: frame cap per picture, newest frame wins; defaults 15 fps for Sixel and iTerm2 (5 in tmux), 30 for Kitty
+- `pixels` example (animated plasma, protocol readout, toast to test overlays)
+- CI tests and lints with the `images` feature
+
+### Changed
+- Kitty is used when the attached terminal is Kitty, even if a stale `KONSOLE_VERSION` or `WEZTERM_EXECUTABLE` remains from a tmux session's first terminal
+- Pixel pictures draw as half blocks while a toast, overlay or modal screen is on top (text drawn over them would be hidden or blank the row)
+- Each `Image` keeps one Kitty image id, so animation frames replace each other instead of filling Kitty's storage
+- The graphics query is skipped when a protocol is forced and on Windows, where an unanswered query swallows the first keypress
+- Kitty transmits name the placeholder grid size (`c=`, `r=`); without them Kitty squeezed the picture into one row
+- Kitty frames are always zlib-compressed
+- The half-block stand-in under overlays uses the real cell size and clears the area, so it fills the widget and leaves no old pixels behind
+- The startup terminal-capabilities line prints after exit under `TEXTUAL_RS_DEBUG=1`, instead of on top of the app's first row in debug builds
+- Sixel pictures stop above the last screen row: a picture whose 6-pixel bands reached it moved the cursor below the screen after drawing, and Konsole scrolled
+- ratatui minimum is now 0.30.1
+
+### Fixed
+- Toasts expire by wall-clock time instead of counting 33 ms frames, so they no longer outlive their timeout when frames are slow; `ToastEntry::elapsed_ticks` is replaced by `shown_at`
+
 ## [0.5.0] - 2026-12-01
 
 Fixes from building a weather app on 0.4.0. Minor bump because `ComputedStyle` gained a public field.

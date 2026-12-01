@@ -90,6 +90,7 @@ A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io)
 
 ### Rendering
 
+- **Pixel images** -- `Image` widget over Kitty, Sixel or iTerm2 with half-block fallback (`images` feature)
 - **Sub-cell graphics** -- half-block, eighth-block, quadrant, and braille characters
 - **McGugan Box borders** -- thin tall borders using Unicode block elements
 - **Terminal capability detection** -- color depth, Unicode support auto-detected
@@ -190,6 +191,7 @@ cargo run --example tutorial_03_events    # Event handling
 cargo run --example tutorial_04_reactive  # Reactive state
 cargo run --example tutorial_05_workers   # Background workers
 cargo run --example tutorial_06_screens   # Screen stack and modals
+cargo run --example pixels --features images  # Real pixel images
 ```
 
 ## Documentation

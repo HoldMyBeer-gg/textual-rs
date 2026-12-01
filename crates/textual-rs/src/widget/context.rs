@@ -68,6 +68,9 @@ pub struct AppContext {
     /// Terminal size as (columns, rows), updated before each cascade.
     /// `@media` queries are evaluated against it.
     pub terminal_size: (u16, u16),
+    /// Image encoder chosen at startup (only with the `images` feature).
+    #[cfg(feature = "images")]
+    pub(crate) image_picker: Option<ratatui_image::picker::Picker>,
     /// Classes added at runtime (on top of [`Widget::classes`]). Use
     /// [`AppContext::add_class`] and friends rather than touching this directly.
     pub runtime_classes: RefCell<SecondaryMap<WidgetId, Vec<String>>>,
@@ -156,6 +159,8 @@ impl AppContext {
             theme: theme::default_dark_theme(),
             stylesheets: Vec::new(),
             terminal_size: (80, 24),
+            #[cfg(feature = "images")]
+            image_picker: None,
             runtime_classes: RefCell::new(SecondaryMap::new()),
             classes_changed: Cell::new(false),
             worker_tx: None,
@@ -181,6 +186,18 @@ impl AppContext {
     /// After calling this, a full re-cascade should be triggered to apply new theme colors.
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
+    }
+
+    /// The protocol images are drawn with. See [`crate::image`].
+    pub fn image_protocol(&self) -> crate::image::ImageProtocol {
+        self.terminal_caps.image_protocol
+    }
+
+    /// Size of one terminal cell in pixels as `(width, height)`, if known.
+    /// Use it to size a pixel buffer to a widget's area: an `area` of
+    /// `w x h` cells holds `w * width` by `h * height` pixels.
+    pub fn cell_pixel_size(&self) -> Option<(u16, u16)> {
+        self.terminal_caps.cell_pixel_size
     }
 
     /// Add a CSS class to a widget at runtime. Styles update on the next render.
