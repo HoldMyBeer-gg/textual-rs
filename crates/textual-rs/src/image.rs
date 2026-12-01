@@ -310,6 +310,14 @@ mod widget {
         state_area: Cell<Option<Rect>>,
         /// Cell size in pixels the cached encodings were made for.
         cell_used: Cell<Option<(u16, u16)>>,
+        /// Every pixel fully opaque: a new Sixel frame then hides the old one.
+        opaque: Cell<bool>,
+        /// Cells the last Sixel frame covered.
+        last_sixel_area: Cell<Option<Rect>>,
+    }
+
+    fn is_opaque(img: &RgbaImage) -> bool {
+        img.pixels().all(|p| p.0[3] == u8::MAX)
     }
 
     /// A Kitty image id that no other picture in this process uses, and that
@@ -340,7 +348,9 @@ mod widget {
         /// # Panics
         /// If `rgba.len() != width * height * 4`.
         pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Self {
-            Self {
+            let image = Self {
+                opaque: Cell::new(false),
+                last_sixel_area: Cell::new(None),
                 pixels: RefCell::new(to_rgba(width, height, rgba)),
                 state: RefCell::new(None),
                 covered_state: RefCell::new(None),
@@ -352,7 +362,9 @@ mod widget {
                 kitty: RefCell::new(None),
                 state_area: Cell::new(None),
                 cell_used: Cell::new(None),
-            }
+            };
+            image.opaque.set(is_opaque(&image.pixels.borrow()));
+            image
         }
 
         /// Replace the picture. Callable from handlers (`&self`); it is
@@ -361,7 +373,9 @@ mod widget {
         /// # Panics
         /// If `rgba.len() != width * height * 4`.
         pub fn set_rgba(&self, width: u32, height: u32, rgba: Vec<u8>) {
-            *self.pixels.borrow_mut() = to_rgba(width, height, rgba);
+            let pixels = to_rgba(width, height, rgba);
+            self.opaque.set(is_opaque(&pixels));
+            *self.pixels.borrow_mut() = pixels;
             self.stale.set(true);
         }
 
@@ -567,6 +581,33 @@ mod widget {
                     .resize(Resize::Scale(None))
                     .render(area, buf, proto);
             }
+            if is_sixel {
+                // ratatui-image erases the cells before every Sixel frame, and
+                // Konsole can paint the erased state: a black flash. An opaque
+                // picture on the same cells as the last frame overdraws every
+                // pixel, so the erase only adds the flash. (In tmux the erase
+                // sits inside the passthrough envelope; leave it alone.)
+                let repeat = self.last_sixel_area.replace(Some(area)) == Some(area);
+                if repeat && self.opaque.get() && !picker.tmux_detected() {
+                    drop_sixel_erase(buf, area);
+                }
+            } else {
+                self.last_sixel_area.set(None);
+            }
+        }
+    }
+
+    /// Remove the cell-erasing prefix in front of a Sixel frame's DCS.
+    fn drop_sixel_erase(buf: &mut Buffer, area: Rect) {
+        let Some(cell) = buf.cell_mut((area.x, area.y)) else {
+            return;
+        };
+        let symbol = cell.symbol();
+        if let Some(start) = symbol.find("\x1bP") {
+            if start > 0 {
+                let rest = symbol[start..].to_string();
+                cell.set_symbol(&rest);
+            }
         }
     }
 
@@ -654,11 +695,11 @@ mod widget_tests {
         let img = checker().with_max_fps(None);
         let mut a = Buffer::empty(area);
         img.render(&ctx, area, &mut a);
-        let first = a.cell((0, 0)).unwrap().symbol().to_string();
+        let first = payload(a.cell((0, 0)).unwrap().symbol()).to_string();
         let mut b = Buffer::empty(area);
         img.render(&ctx, area, &mut b);
         assert_eq!(
-            b.cell((0, 0)).unwrap().symbol(),
+            payload(b.cell((0, 0)).unwrap().symbol()),
             first,
             "same pixels, same bytes"
         );
@@ -667,7 +708,7 @@ mod widget_tests {
         let mut c = Buffer::empty(area);
         img.render(&ctx, area, &mut c);
         assert_ne!(
-            c.cell((0, 0)).unwrap().symbol(),
+            payload(c.cell((0, 0)).unwrap().symbol()),
             first,
             "new pixels, new bytes"
         );
@@ -708,6 +749,11 @@ mod widget_tests {
             id_a,
             "two pictures need two ids"
         );
+    }
+
+    /// The Sixel data itself, without any erase prefix in front of it.
+    fn payload(sym: &str) -> &str {
+        sym.find("\x1bP").map_or(sym, |i| &sym[i..])
     }
 
     fn first_symbol(img: &Image, ctx: &AppContext, area: Rect) -> String {
@@ -776,14 +822,18 @@ mod widget_tests {
         let area = Rect::new(0, 0, 4, 2);
         let img = checker();
         img.set_max_fps(Some(1.0));
-        let first = first_symbol(&img, &ctx, area);
+        let first = payload(&first_symbol(&img, &ctx, area)).to_string();
         // A new frame inside the same second is held back...
         img.set_rgba(1, 1, vec![255, 0, 0, 255]);
-        assert_eq!(first_symbol(&img, &ctx, area), first, "frame sent too soon");
+        assert_eq!(
+            payload(&first_symbol(&img, &ctx, area)),
+            first,
+            "frame sent too soon"
+        );
         // ...and with no cap it goes out at once.
         img.set_max_fps(None);
         assert_ne!(
-            first_symbol(&img, &ctx, area),
+            payload(&first_symbol(&img, &ctx, area)),
             first,
             "held frame never sent"
         );
@@ -877,5 +927,44 @@ mod widget_tests {
             "still laid out for old cells: {}",
             &sym[..sym.len().min(80)]
         );
+    }
+
+    fn sixel_frame(img: &Image, ctx: &AppContext, area: Rect) -> String {
+        let sym = first_symbol(img, ctx, area);
+        assert!(sym.contains("\x1bP"), "not a Sixel frame");
+        sym
+    }
+
+    #[test]
+    fn opaque_sixel_frames_skip_the_erase_after_the_first() {
+        // Erasing then drawing shows a black frame in between on Konsole.
+        // An opaque picture on the same cells overdraws every pixel anyway.
+        let ctx = ctx_with(ProtocolType::Sixel);
+        let area = Rect::new(0, 0, 4, 2);
+        let img = Image::from_rgba(4, 2, vec![255; 4 * 2 * 4]).with_max_fps(None);
+        assert!(
+            sixel_frame(&img, &ctx, area).starts_with("\x1b[4X"),
+            "first frame erases"
+        );
+        img.set_rgba(4, 2, [128, 128, 128, 255].repeat(4 * 2));
+        assert!(
+            sixel_frame(&img, &ctx, area).starts_with("\x1bP"),
+            "repeat frame should not erase"
+        );
+    }
+
+    #[test]
+    fn sixel_keeps_the_erase_when_it_matters() {
+        let ctx = ctx_with(ProtocolType::Sixel);
+        let img = Image::from_rgba(4, 2, vec![255; 4 * 2 * 4]).with_max_fps(None);
+        sixel_frame(&img, &ctx, Rect::new(0, 0, 4, 2));
+        // Transparent pixels would let the old frame show through.
+        let mut see_through = vec![255u8; 4 * 2 * 4];
+        see_through[3] = 0;
+        img.set_rgba(4, 2, see_through);
+        assert!(sixel_frame(&img, &ctx, Rect::new(0, 0, 4, 2)).starts_with("\x1b["));
+        // A different area: the old picture's cells must be cleared.
+        img.set_rgba(4, 2, vec![255; 4 * 2 * 4]);
+        assert!(sixel_frame(&img, &ctx, Rect::new(0, 0, 6, 3)).starts_with("\x1b["));
     }
 }

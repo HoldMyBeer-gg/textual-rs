@@ -110,6 +110,8 @@ pub struct App {
     /// Key binding for cycling themes. Default: F5.
     /// Override with [`App::with_theme_cycle_key`] if needed.
     theme_cycle_key: (KeyCode, KeyModifiers),
+    /// True inside `App::run`, when frames go to a real terminal.
+    live_terminal: bool,
     /// Protocol the app asked for; see [`App::with_image_protocol`].
     image_protocol: Option<crate::image::ImageProtocol>,
     /// `(min_columns, class)` pairs; see [`App::with_horizontal_breakpoints`].
@@ -177,6 +179,7 @@ impl App {
             theme_cycle_key: (KeyCode::F(5), KeyModifiers::NONE),
             theme_changed_cb: None,
             image_protocol: None,
+            live_terminal: false,
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: false,
@@ -212,6 +215,7 @@ impl App {
             theme_cycle_key: (KeyCode::F(5), KeyModifiers::NONE),
             theme_changed_cb: None,
             image_protocol: None,
+            live_terminal: false,
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: true,
@@ -542,6 +546,7 @@ impl App {
         let _guard = TerminalGuard::new()?;
         // From here until the guard drops, stderr is the app's screen.
         crate::diag::set_screen_owned(true);
+        self.live_terminal = true;
 
         // Ask about image support while nothing else is reading stdin.
         #[cfg(feature = "images")]
@@ -1041,11 +1046,28 @@ impl App {
         };
         let ctx_ref = &self.ctx;
         let bridge_ref = &self.bridge;
-        terminal.draw(|frame| {
+        // Synchronized output: terminals that support it (Kitty, Konsole,
+        // WezTerm, iTerm2, foot, tmux 3.4+) show the whole frame at once, so
+        // a picture's erase-then-draw never shows as a black flash. Others
+        // ignore the mode.
+        if self.live_terminal {
+            let _ = crossterm::execute!(
+                std::io::stdout(),
+                crossterm::terminal::BeginSynchronizedUpdate
+            );
+        }
+        let drawn = terminal.draw(|frame| {
             for &sid in &screens_to_render {
                 render_widget_tree(sid, ctx_ref, bridge_ref, frame);
             }
-        })?;
+        });
+        if self.live_terminal {
+            let _ = crossterm::execute!(
+                std::io::stdout(),
+                crossterm::terminal::EndSynchronizedUpdate
+            );
+        }
+        drawn?;
 
         // Flush OSC 8 hyperlink overlays to the terminal after the frame is complete.
         // Skipped for TestBackend paths (skip_hyperlink_flush = true) so the

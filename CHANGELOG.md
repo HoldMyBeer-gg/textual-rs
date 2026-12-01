@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-01
+
+### Fixed
+- Animated Sixel pictures no longer flash black in Konsole. ratatui-image erases a picture's cells before every frame and the terminal could paint that erased state; an opaque picture on the same cells as its last frame now skips the erase (outside tmux), and every frame is wrapped in synchronized output (`CSI ? 2026 h/l`) so supporting terminals show it all at once
+
 ## [0.6.2] - 2026-12-01
 
 ### Fixed
