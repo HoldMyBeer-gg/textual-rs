@@ -1056,10 +1056,13 @@ impl App {
                 crossterm::terminal::BeginSynchronizedUpdate
             );
         }
+        #[cfg(feature = "images")]
+        ctx_ref.frame_images.borrow_mut().clear();
         let drawn = terminal.draw(|frame| {
             for &sid in &screens_to_render {
                 render_widget_tree(sid, ctx_ref, bridge_ref, frame);
             }
+            mend_frame_images(ctx_ref, frame);
         });
         if self.live_terminal {
             let _ = crossterm::execute!(
@@ -1128,9 +1131,12 @@ impl App {
         // Draw
         let ctx_ref = &self.ctx;
         let bridge_ref = &self.bridge;
+        #[cfg(feature = "images")]
+        ctx_ref.frame_images.borrow_mut().clear();
         terminal
             .draw(|frame| {
                 render_widget_tree(screen_id, ctx_ref, bridge_ref, frame);
+                mend_frame_images(ctx_ref, frame);
             })
             .expect("failed to draw to TestBackend");
 
@@ -1581,6 +1587,15 @@ fn apply_breakpoints(
         } else {
             ctx.remove_class(screen_id, class);
         }
+    }
+}
+
+/// After every screen and overlay has drawn, repair pictures that had text
+/// drawn over them (see `Image::mend`).
+fn mend_frame_images(_ctx: &AppContext, _frame: &mut ratatui::Frame) {
+    #[cfg(feature = "images")]
+    for image in _ctx.frame_images.borrow().iter() {
+        image.apply(_frame.buffer_mut());
     }
 }
 

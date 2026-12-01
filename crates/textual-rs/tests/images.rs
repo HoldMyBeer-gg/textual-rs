@@ -279,3 +279,69 @@ fn cell_size_change_reaches_context_and_picker() {
         "protocol kept"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Text over a picture, repaired by the framework after the frame.
+// ---------------------------------------------------------------------------
+
+/// Draws its picture, then text over it, like a weather panel. No mend call.
+struct SkyWithReading(Image);
+impl Widget for SkyWithReading {
+    fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
+        self.0.render(ctx, area, buf);
+        buf.set_string(area.x + 1, area.y, "21", ratatui::style::Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Sky"
+    }
+    fn on_mount(&self, id: textual_rs::WidgetId) {
+        self.0.on_mount(id);
+    }
+}
+
+struct SkyScreen;
+impl Widget for SkyScreen {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "SkyScreen"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        // 3:1 picture over 6x1 cells of 10x20 px (60x20).
+        vec![Box::new(SkyWithReading(Image::from_rgba(
+            6,
+            2,
+            vec![200; 6 * 2 * 4],
+        )))]
+    }
+}
+
+#[test]
+fn framework_mends_text_over_a_kitty_picture() {
+    let _env = env_lock();
+    std::env::remove_var(textual_rs::image::PROTOCOL_ENV);
+    let app = TestApp::from_app(
+        6,
+        1,
+        App::new(|| Box::new(SkyScreen))
+            .with_css("SkyScreen { layout-direction: vertical; } Sky { width: 6; height: 1; }")
+            .with_image_protocol(ImageProtocol::Kitty),
+    );
+    let buf = app.buffer();
+    assert_eq!(buf.cell((1, 0)).unwrap().symbol(), "2");
+    // The placeholder after the text restarts in full form: placeholder plus
+    // row, column and id marks.
+    let after: Vec<char> = buf
+        .cell((3, 0))
+        .unwrap()
+        .symbol()
+        .chars()
+        .skip_while(|&c| c != '\u{10EEEE}')
+        .collect();
+    assert_eq!(
+        after.len(),
+        4,
+        "run not restarted after the text: {after:?}"
+    );
+    // The text cell got the picture's colour behind it.
+    assert_eq!(buf.cell((1, 0)).unwrap().bg, Color::Rgb(200, 200, 200));
+}
