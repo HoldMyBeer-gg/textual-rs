@@ -1636,8 +1636,7 @@ fn paint_shadow(
     };
     let right = (rect.right()..rect.right().saturating_add(2))
         .flat_map(|x| (rect.y + 1..rect.bottom().saturating_add(1)).map(move |y| (x, y)));
-    let below = (rect.x.saturating_add(2)..rect.right())
-        .map(|x| (x, rect.bottom()));
+    let below = (rect.x.saturating_add(2)..rect.right()).map(|x| (x, rect.bottom()));
     for pos in right.chain(below) {
         if let Some(cell) = buf.cell_mut(pos) {
             let (fg, bg) = (blend(cell.fg), blend(cell.bg));

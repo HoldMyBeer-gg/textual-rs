@@ -47,8 +47,16 @@ fn shadow_falls_right_and_below() {
 
 #[test]
 fn shadow_leaves_everything_else_alone() {
-    assert_eq!(bg(CSS, 6, 1), Color::Rgb(255, 255, 255), "level with the top row");
-    assert_eq!(bg(CSS, 3, 3), Color::Rgb(255, 255, 255), "under the first two columns");
+    assert_eq!(
+        bg(CSS, 6, 1),
+        Color::Rgb(255, 255, 255),
+        "level with the top row"
+    );
+    assert_eq!(
+        bg(CSS, 3, 3),
+        Color::Rgb(255, 255, 255),
+        "under the first two columns"
+    );
     assert_eq!(bg(CSS, 8, 2), Color::Rgb(255, 255, 255), "past the strip");
     assert_eq!(bg(CSS, 2, 1), Color::Rgb(0, 0, 128), "the panel itself");
 }
@@ -63,6 +71,10 @@ fn shadow_none_draws_nothing() {
 fn shadow_takes_theme_variables() {
     let css = CSS.replace("shadow: #000000", "shadow: $background-darken-3");
     let shaded = bg(&css, 6, 2);
-    assert_ne!(shaded, Color::Rgb(255, 255, 255), "variable shadow not drawn");
+    assert_ne!(
+        shaded,
+        Color::Rgb(255, 255, 255),
+        "variable shadow not drawn"
+    );
     assert!(matches!(shaded, Color::Rgb(..)));
 }

@@ -218,10 +218,7 @@ fn parse_property_value<'i>(
 ) -> Result<Option<TcssValue>, ParseError<'i, PropertyParseError>> {
     match property_name {
         "shadow" => {
-            if input
-                .try_parse(|i| i.expect_ident_matching("none"))
-                .is_ok()
-            {
+            if input.try_parse(|i| i.expect_ident_matching("none")).is_ok() {
                 Ok(Some(TcssValue::Bool(false)))
             } else if let Some(var_name) = try_parse_variable(input) {
                 Ok(Some(TcssValue::Variable(var_name)))

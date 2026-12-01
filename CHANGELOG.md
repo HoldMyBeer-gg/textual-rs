@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
+Minor bump because `ComputedStyle` gained a public field.
+
+### Added
+- `shadow` CSS property: `shadow: <color>` (or a `$variable`) gives a widget a drop shadow two columns right and one row down, blending what's behind it 60% toward the colour; `shadow: none` is the default. It shows on mid and light backgrounds; over a near-black background a dark shadow changes little. Adds `ComputedStyle::shadow`
+
 ## [0.6.10] - 2026-12-01
 
 ### Fixed
