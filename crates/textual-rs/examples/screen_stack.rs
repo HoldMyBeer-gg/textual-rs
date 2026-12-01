@@ -70,6 +70,9 @@ Label {
     height: 1;
     color: $foreground;
 }
+.dialog-title {
+    color: $success;
+}
 Button {
     border: mcgugan-box $accent;
     height: 3;
@@ -199,23 +202,14 @@ impl Widget for ModalDialog {
         EventPropagation::Continue
     }
 
-    fn render(&self, _ctx: &AppContext, area: Rect, buf: &mut Buffer) {
-        if area.height < 1 {
-            return;
-        }
-        let title_style = Style::default()
-            .fg(Color::Rgb(0, 255, 163))
-            .add_modifier(Modifier::BOLD);
-        buf.set_string(area.x, area.y, "Modal Dialog", title_style);
-
-        if area.height > 1 {
-            let msg_style = Style::default().fg(Color::White);
-            buf.set_string(area.x, area.y + 1, self.message, msg_style);
-        }
-    }
+    // Title and message are children, not drawn here: text drawn in render
+    // and children laid out by CSS share the same rows and overwrite each other.
+    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
 
     fn compose(&self) -> Vec<Box<dyn Widget>> {
         vec![
+            Box::new(Label::new("Modal Dialog").with_class("dialog-title")),
+            Box::new(Label::new(self.message)),
             Box::new(Label::new("Press Enter or Esc to dismiss")),
             Box::new(Button::new("  OK  ").with_variant(ButtonVariant::Primary)),
         ]
