@@ -2390,7 +2390,7 @@ dependencies = [
 
 [[package]]
 name = "textual-rs"
-version = "0.6.8"
+version = "0.6.9"
 dependencies = [
  "any_spawner",
  "anyhow",
@@ -2407,6 +2407,7 @@ dependencies = [
  "ratatui",
  "ratatui-image",
  "reactive_graph",
+ "rustix 1.1.4",
  "slotmap",
  "strsim",
  "taffy",
@@ -2418,7 +2419,7 @@ dependencies = [
 
 [[package]]
 name = "textual-rs-macros"
-version = "0.6.8"
+version = "0.6.9"
 dependencies = [
  "proc-macro2",
  "quote",

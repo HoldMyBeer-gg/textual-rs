@@ -103,6 +103,118 @@ pub fn cell_size_from_window(cols: u16, rows: u16, px_w: u16, px_h: u16) -> Opti
     Some((px_w / cols, px_h / rows))
 }
 
+/// What a terminal said to the startup graphics query.
+#[cfg(feature = "images")]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct QueryReplies {
+    /// Anything came back at all.
+    pub answered: bool,
+    /// It accepted the Kitty graphics query.
+    pub kitty: bool,
+    /// Its device attributes list Sixel.
+    pub sixel: bool,
+    /// Its cell size in pixels, `(width, height)`.
+    pub cell: Option<(u16, u16)>,
+}
+
+/// Read replies to the graphics query until the terminal's status report,
+/// or until `timeout`. `next` returns the bytes available within the time
+/// given, or `None` if none arrived; it must not block past it. Nothing is
+/// read after the status report or the deadline, so no keypress is lost to
+/// a reader left waiting on stdin.
+#[cfg(feature = "images")]
+pub(crate) fn read_query_replies(
+    timeout: std::time::Duration,
+    mut next: impl FnMut(std::time::Duration) -> Option<Vec<u8>>,
+) -> QueryReplies {
+    use ratatui_image::picker::cap_parser::{Parser, Response};
+    let deadline = std::time::Instant::now() + timeout;
+    let mut parser = Parser::new();
+    let mut replies = QueryReplies::default();
+    loop {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return replies;
+        }
+        let Some(bytes) = next(deadline - now) else {
+            continue;
+        };
+        for byte in bytes {
+            for response in parser.push(char::from(byte)) {
+                replies.answered = true;
+                match response {
+                    Response::Kitty => replies.kitty = true,
+                    Response::Sixel => replies.sixel = true,
+                    Response::CellSize(Some(cell)) => replies.cell = Some(cell),
+                    Response::Status => return replies,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// Send the graphics query and read the replies from stdin, polling with a
+/// deadline. Must run in raw mode, before anything else reads stdin.
+#[cfg(all(feature = "images", unix))]
+pub(crate) fn query_terminal(is_tmux: bool, timeout: std::time::Duration) -> QueryReplies {
+    use ratatui_image::picker::cap_parser::{Parser, QueryStdioOptions};
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    use std::io::Write;
+    use std::os::fd::AsFd;
+
+    let query = Parser::query(is_tmux, QueryStdioOptions::default());
+    let mut out = std::io::stdout();
+    if out
+        .write_all(query.as_bytes())
+        .and_then(|_| out.flush())
+        .is_err()
+    {
+        return QueryReplies::default();
+    }
+    let stdin = std::io::stdin();
+    let fd = stdin.as_fd();
+    read_query_replies(timeout, |remaining| {
+        let wait = Timespec {
+            tv_sec: remaining.as_secs().try_into().unwrap_or(i64::MAX),
+            tv_nsec: remaining.subsec_nanos().into(),
+        };
+        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+        match poll(&mut fds, Some(&wait)) {
+            Ok(n) if n > 0 => {
+                let mut buf = [0u8; 256];
+                match rustix::io::read(fd, &mut buf) {
+                    Ok(n) if n > 0 => Some(buf[..n].to_vec()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Pick the protocol from the query replies. Konsole and WezTerm answer the
+/// Kitty and Sixel queries but draw them badly, so their replies aren't
+/// trusted (as in ratatui-image); a Kitty window attached to a tmux session
+/// started elsewhere still gets Kitty. With nothing usable, `env_fallback`
+/// (ratatui-image's environment hints, such as iTerm2) applies.
+#[cfg(feature = "images")]
+pub(crate) fn choose_protocol(
+    replies: &QueryReplies,
+    distrusted: bool,
+    env_fallback: ratatui_image::picker::ProtocolType,
+    attached_kitty: bool,
+) -> ratatui_image::picker::ProtocolType {
+    use ratatui_image::picker::ProtocolType;
+    if attached_kitty || (!distrusted && replies.kitty) {
+        ProtocolType::Kitty
+    } else if !distrusted && replies.sixel {
+        ProtocolType::Sixel
+    } else {
+        env_fallback
+    }
+}
+
 /// Whether the terminal attached right now is Kitty, judged from `TERM` and,
 /// inside tmux, the attached client's terminal name.
 ///
@@ -219,6 +331,77 @@ mod tests {
         assert_eq!(sixel_rows(12, 20, 28, 40), 10);
         // No room at all.
         assert_eq!(sixel_rows(5, 20, 39, 40), 0);
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn replies_are_read_until_the_status_report() {
+        use std::time::Duration;
+        // Kitty OK, DA1 with Sixel (4), cell size 9x20, then the status report.
+        let mut chunks = vec![
+            b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;22c".to_vec(),
+            b"\x1b[6;20;9t\x1b[0n".to_vec(),
+            b"q".to_vec(), // a keypress after the status: must not be read
+        ]
+        .into_iter();
+        let mut reads = 0;
+        let replies = read_query_replies(Duration::from_secs(1), |_| {
+            reads += 1;
+            chunks.next()
+        });
+        assert!(replies.answered);
+        assert!(replies.kitty && replies.sixel);
+        assert_eq!(replies.cell, Some((9, 20)));
+        assert_eq!(reads, 2, "read past the status report");
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn a_silent_terminal_times_out_without_blocking() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let replies = read_query_replies(Duration::from_millis(100), |remaining| {
+            // A poll that finds nothing waits out its timeout and returns.
+            std::thread::sleep(remaining.min(Duration::from_millis(20)));
+            None
+        });
+        assert!(!replies.answered);
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn protocol_choice_follows_replies_blacklist_and_attached_kitty() {
+        use ratatui_image::picker::ProtocolType::*;
+        let r = |kitty, sixel| QueryReplies {
+            answered: true,
+            kitty,
+            sixel,
+            cell: None,
+        };
+        assert_eq!(
+            choose_protocol(&r(true, true), false, Halfblocks, false),
+            Kitty
+        );
+        assert_eq!(
+            choose_protocol(&r(false, true), false, Halfblocks, false),
+            Sixel
+        );
+        assert_eq!(
+            choose_protocol(&r(false, false), false, Iterm2, false),
+            Iterm2,
+            "env hint"
+        );
+        // Konsole/WezTerm: their Kitty and Sixel replies aren't trusted...
+        assert_eq!(
+            choose_protocol(&r(true, true), true, Halfblocks, false),
+            Halfblocks
+        );
+        // ...unless the attached terminal is really Kitty.
+        assert_eq!(
+            choose_protocol(&r(false, false), true, Halfblocks, true),
+            Kitty
+        );
     }
 
     #[test]
@@ -648,6 +831,8 @@ mod widget {
             grid: Rect,
             escape: String,
             parity: bool,
+            /// The grid's cells as the picture left them, row by row.
+            cells: Vec<(String, ratatui::style::Style)>,
         },
     }
 
@@ -822,10 +1007,12 @@ mod widget {
                     grid,
                     escape,
                     parity,
+                    cells,
                 } => Some(FrameImage::Escape {
                     grid: *grid,
                     escape: escape.clone(),
                     parity: *parity,
+                    cells: cells.clone(),
                     pixels: self.pixels.clone(),
                 }),
                 Drawn::Cells => None,
@@ -865,10 +1052,22 @@ mod widget {
                 parity = !parity;
             }
             self.last_escape.set((hash, parity));
+            // Snapshot the cells as the picture left them, so text drawn
+            // later can be told from what was there before (a panel
+            // background painted under the picture, say).
+            let cells = (grid.top()..grid.bottom())
+                .flat_map(|y| (grid.left()..grid.right()).map(move |x| (x, y)))
+                .map(|p| {
+                    buf.cell(p)
+                        .map(|c| (c.symbol().to_string(), c.style()))
+                        .unwrap_or_default()
+                })
+                .collect();
             *self.drawn.borrow_mut() = Drawn::Escape {
                 grid,
                 escape,
                 parity,
+                cells,
             };
             if let Some(record) = self.frame_record() {
                 ctx.frame_images.borrow_mut().push(record);
@@ -1078,6 +1277,7 @@ mod widget {
             grid: Rect,
             escape: String,
             parity: bool,
+            cells: Vec<(String, ratatui::style::Style)>,
             pixels: std::rc::Rc<RefCell<RgbaImage>>,
         },
     }
@@ -1096,8 +1296,9 @@ mod widget {
                     grid,
                     escape,
                     parity,
+                    cells,
                     pixels,
-                } => mend_escape(buf, *grid, escape, *parity, &pixels.borrow()),
+                } => mend_escape(buf, *grid, escape, *parity, cells, &pixels.borrow()),
             }
         }
     }
@@ -1107,12 +1308,20 @@ mod widget {
     /// text. Send text cells (after the picture: cells go out top-left
     /// first), give them a backdrop, nudge them when the picture changed so
     /// they're sent again, and keep the escape if text took its cell.
-    fn mend_escape(buf: &mut Buffer, grid: Rect, escape: &str, parity: bool, pixels: &RgbaImage) {
+    fn mend_escape(
+        buf: &mut Buffer,
+        grid: Rect,
+        escape: &str,
+        parity: bool,
+        before: &[(String, ratatui::style::Style)],
+        pixels: &RgbaImage,
+    ) {
         use ratatui::style::Color;
         let nudge = |c: Color| match c {
             Color::Rgb(r, g, b) if parity => Color::Rgb(r, g, b ^ 1),
             other => other,
         };
+        let full = grid;
         let grid = grid.intersection(buf.area);
         for y in grid.top()..grid.bottom() {
             for x in grid.left()..grid.right() {
@@ -1129,11 +1338,16 @@ mod widget {
                     let text = cell.symbol().to_string();
                     cell.set_symbol(&format!("\x1b7{escape}\x1b8{text}"));
                 } else {
-                    let is_text = cell.diff_option == CellDiffOption::Skip
-                        && (cell.symbol() != " "
-                            || cell.bg != Color::Reset
-                            || cell.fg != Color::Reset
-                            || !cell.modifier.is_empty());
+                    // Text is whatever changed since the picture was drawn.
+                    // Comparing with "empty" instead mistook a painted panel
+                    // background for text, sent every picture cell as a
+                    // blank and wiped the picture (0.6.8).
+                    let index =
+                        usize::from(y - full.y) * usize::from(full.width) + usize::from(x - full.x);
+                    let unchanged = before
+                        .get(index)
+                        .is_some_and(|(sym, style)| cell.symbol() == sym && cell.style() == *style);
+                    let is_text = cell.diff_option == CellDiffOption::Skip && !unchanged;
                     if !is_text {
                         continue;
                     }
@@ -1780,5 +1994,54 @@ mod widget_tests {
             "cursor not restored for the text: {:?}",
             &sym[sym.len().saturating_sub(10)..]
         );
+    }
+
+    #[test]
+    fn sixel_picture_over_a_painted_background_stays_skipped() {
+        // weather-tui's panels paint a background over their area before the
+        // picture renders. With no text at all, every picture cell must stay
+        // Skip, or blanks are sent after the picture and wipe it.
+        for protocol in [ProtocolType::Sixel, ProtocolType::Iterm2] {
+            let ctx = escape_ctx(protocol);
+            let (_, img, area) = kitty_scene();
+            let mut buf = Buffer::empty(area);
+            for y in 0..2 {
+                for x in 0..6 {
+                    buf.cell_mut((x, y))
+                        .unwrap()
+                        .set_bg(ratatui::style::Color::Rgb(20, 30, 60));
+                }
+            }
+            img.render(&ctx, area, &mut buf);
+            img.mend(&ctx, area, &mut buf);
+            let sent: Vec<_> = (0..2)
+                .flat_map(|y| (0..6).map(move |x| (x, y)))
+                .filter(|&p| p != (0, 0))
+                .filter(|&p| buf.cell(p).unwrap().diff_option != CellDiffOption::Skip)
+                .collect();
+            assert!(
+                sent.is_empty(),
+                "{protocol:?}: picture cells sent as text: {sent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_over_a_painted_background_is_still_found() {
+        let ctx = escape_ctx(ProtocolType::Sixel);
+        let (_, img, area) = kitty_scene();
+        let mut buf = Buffer::empty(area);
+        for y in 0..2 {
+            for x in 0..6 {
+                buf.cell_mut((x, y))
+                    .unwrap()
+                    .set_bg(ratatui::style::Color::Rgb(20, 30, 60));
+            }
+        }
+        img.render(&ctx, area, &mut buf);
+        buf.set_string(3, 1, "x", ratatui::style::Style::default());
+        img.mend(&ctx, area, &mut buf);
+        assert_ne!(buf.cell((3, 1)).unwrap().diff_option, CellDiffOption::Skip);
+        assert_eq!(buf.cell((4, 1)).unwrap().diff_option, CellDiffOption::Skip);
     }
 }

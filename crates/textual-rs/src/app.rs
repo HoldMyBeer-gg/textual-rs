@@ -271,19 +271,43 @@ impl App {
             return;
         }
 
-        let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
-        let mut detected = match picker.protocol_type() {
+        // Ask the terminal ourselves: ratatui-image's query leaves a reader
+        // thread blocked on stdin when nothing answers, which then eats the
+        // user's first keypress. Ours polls with a deadline and stops there.
+        let window_cell = crossterm::terminal::window_size().ok().and_then(|w| {
+            crate::image::cell_size_from_window(w.columns, w.rows, w.width, w.height)
+        });
+        #[allow(deprecated)] // the only way to give a picker a known cell size
+        let base = Picker::from_fontsize(window_cell.unwrap_or((10, 20)).into());
+        #[cfg(unix)]
+        let replies =
+            crate::image::query_terminal(base.tmux_detected(), std::time::Duration::from_secs(2));
+        #[cfg(not(unix))]
+        let replies = crate::image::QueryReplies::default();
+        let cell = replies.cell.or(window_cell).unwrap_or((10, 20));
+        #[allow(deprecated)]
+        let mut picker = Picker::from_fontsize(cell.into());
+        let distrusted = ["KONSOLE_VERSION", "WEZTERM_EXECUTABLE"]
+            .iter()
+            .any(|v| std::env::var(v).is_ok_and(|s| !s.is_empty()));
+        // ratatui-image trusts KONSOLE_VERSION / WEZTERM_EXECUTABLE, which go
+        // stale in tmux. If the attached terminal is really Kitty, use Kitty.
+        let (term, client) = crate::image::attached_terminal_names();
+        let attached_kitty =
+            crate::image::attached_terminal_is_kitty(term.as_deref(), client.as_deref());
+        let chosen = crate::image::choose_protocol(
+            &replies,
+            distrusted,
+            base.protocol_type(),
+            attached_kitty,
+        );
+        picker.set_protocol_type(chosen);
+        let detected = match chosen {
             ProtocolType::Halfblocks => ImageProtocol::Halfblocks,
             ProtocolType::Sixel => ImageProtocol::Sixel,
             ProtocolType::Kitty => ImageProtocol::Kitty,
             ProtocolType::Iterm2 => ImageProtocol::Iterm2,
         };
-        // ratatui-image trusts KONSOLE_VERSION / WEZTERM_EXECUTABLE, which go
-        // stale in tmux. If the attached terminal is really Kitty, use Kitty.
-        let (term, client) = crate::image::attached_terminal_names();
-        if crate::image::attached_terminal_is_kitty(term.as_deref(), client.as_deref()) {
-            detected = ImageProtocol::Kitty;
-        }
         let font = picker.font_size();
         self.ctx.image_picker = Some(picker);
         self.set_image_protocol(detected, (font.width, font.height));

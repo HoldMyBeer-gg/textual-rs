@@ -30,61 +30,48 @@ pub struct TestApp {
     #[allow(dead_code)]
     pub(crate) tx: flume::Sender<AppEvent>,
     pub(crate) rx: flume::Receiver<AppEvent>,
+    /// Where workers, timers and reactive effects started by the app run.
+    /// Entered while mounting, rendering and handling events, and driven by
+    /// [`Pilot::settle`], so tests needn't wrap themselves in a `LocalSet`.
+    pub(crate) local: tokio::task::LocalSet,
 }
 
 impl TestApp {
     /// Create a new TestApp with the given root screen factory.
     ///
     /// Initializes the reactive runtime (safe to call multiple times), mounts the
-    /// root screen, and renders the initial frame.
+    /// root screen, and renders the initial frame. No built-in widget CSS.
     pub fn new(cols: u16, rows: u16, factory: impl FnOnce() -> Box<dyn Widget> + 'static) -> Self {
-        // Init reactive runtime — safe to call multiple times, subsequent calls are no-ops.
-        let _ = any_spawner::Executor::init_tokio();
-
-        let mut app = App::new_bare(factory);
-        // Skip animations in tests for deterministic rendering
-        app.set_skip_animations(true);
-
-        let (tx, rx) = flume::unbounded::<AppEvent>();
-        app.set_event_tx(tx.clone());
-
-        let backend = TestBackend::new(cols, rows);
-        let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
-
-        // Mount root screen and render initial frame
-        app.init_worker_channel();
-        app.init_images_headless();
-        app.mount_root_screen();
-        app.render_to_terminal(&mut terminal)
-            .expect("failed initial render");
-
-        TestApp {
-            app,
-            terminal,
-            tx,
-            rx,
-        }
+        Self::from_app(cols, rows, App::new_bare(factory))
     }
 
     /// Create a TestApp from an already-configured [`App`] (custom CSS,
     /// breakpoints, theme, ...).
     pub fn from_app(cols: u16, rows: u16, mut app: App) -> Self {
+        // Init reactive runtime: safe to call multiple times.
         let _ = any_spawner::Executor::init_tokio();
+        let local = tokio::task::LocalSet::new();
+        // Skip animations in tests for deterministic rendering.
         app.set_skip_animations(true);
         let (tx, rx) = flume::unbounded::<AppEvent>();
         app.set_event_tx(tx.clone());
         let backend = TestBackend::new(cols, rows);
         let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
-        app.init_worker_channel();
-        app.init_images_headless();
-        app.mount_root_screen();
-        app.render_to_terminal(&mut terminal)
-            .expect("failed initial render");
+        {
+            // Timers and workers started at mount land in our LocalSet.
+            let _entered = local.enter();
+            app.init_worker_channel();
+            app.init_images_headless();
+            app.mount_root_screen();
+            app.render_to_terminal(&mut terminal)
+                .expect("failed initial render");
+        }
         TestApp {
             app,
             terminal,
             tx,
             rx,
+            local,
         }
     }
 
@@ -111,24 +98,7 @@ impl TestApp {
         css: &str,
         factory: impl FnOnce() -> Box<dyn Widget> + 'static,
     ) -> Self {
-        let _ = any_spawner::Executor::init_tokio();
-        let mut app = App::new(factory).with_css(css);
-        app.set_skip_animations(true);
-        let (tx, rx) = flume::unbounded::<AppEvent>();
-        app.set_event_tx(tx.clone());
-        let backend = TestBackend::new(cols, rows);
-        let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
-        app.init_worker_channel();
-        app.init_images_headless();
-        app.mount_root_screen();
-        app.render_to_terminal(&mut terminal)
-            .expect("failed initial render");
-        TestApp {
-            app,
-            terminal,
-            tx,
-            rx,
-        }
+        Self::from_app(cols, rows, App::new(factory).with_css(css))
     }
 
     /// Get a Pilot for sending simulated input events.
@@ -168,6 +138,7 @@ impl TestApp {
     ///
     /// Used by Pilot to inject input. Can also be called directly for precise control.
     pub fn process_event(&mut self, event: AppEvent) {
+        let _entered = self.local.enter();
         match &event {
             AppEvent::Key(k) if k.kind == crossterm::event::KeyEventKind::Press => {
                 let k = *k;
