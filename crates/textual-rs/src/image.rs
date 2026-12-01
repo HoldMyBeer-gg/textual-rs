@@ -1,5 +1,5 @@
 //! Pixel images: protocol selection, and (with the `images` feature) the
-//! [`Image`] widget.
+//! `Image` widget.
 //!
 //! Terminals draw real pixels over one of three protocols: Kitty, Sixel or
 //! iTerm2. Everything else gets half blocks, two pixels per cell.

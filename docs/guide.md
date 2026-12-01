@@ -827,6 +827,54 @@ Box::new(ScrollRegion::new(Box::new(MessagePane { lines: vec![] })))
 
 ---
 
+## Pixel Images
+
+With the `images` feature, the `Image` widget draws real pixels over the Kitty, Sixel or iTerm2 graphics protocols, and half blocks (two pixels per cell) everywhere else.
+
+```toml
+textual-rs = { version = "0.6", features = ["images"] }
+```
+
+```rust
+use textual_rs::Image;
+
+// RGBA bytes, row by row, 4 per pixel.
+let image = Image::from_rgba(width, height, pixels);
+```
+
+```css
+Image { width: 40; height: 12; }
+```
+
+The picture is scaled to fill the widget's area, keeping its aspect ratio. For a crisp picture, size the pixel buffer from the cell size: an area of `w x h` cells holds `w * cw` by `h * ch` pixels, where `(cw, ch) = ctx.cell_pixel_size()`. `ctx.image_protocol()` says which protocol is in use.
+
+### Choosing the protocol
+
+Highest priority first:
+
+1. `TEXTUAL_IMAGE_PROTOCOL=kitty|sixel|iterm2|halfblocks` in the environment, so users can correct it for their terminal.
+2. `App::with_image_protocol(ImageProtocol::Sixel)`, set by the app.
+3. The terminal's own answer to a query at startup.
+
+Some terminals get special handling. Konsole and WezTerm are refused Kitty and Sixel by default because their implementations are incomplete; force a protocol to try anyway. Inside tmux, the attached terminal is asked for directly, so a stale `KONSOLE_VERSION` from the session's first terminal doesn't block Kitty. The query is skipped when a protocol is forced and on Windows: a terminal that never answers would otherwise swallow the first keypress.
+
+### Animation
+
+`image.set_rgba(width, height, pixels)` replaces the picture from any handler or `render`; it is re-encoded on the next frame. A still picture is encoded once. Sixel and iTerm2 resend the whole picture every frame, so cap the frame rate (15 fps is a good start). Kitty keeps one image id per `Image`, so new frames replace the old one in the terminal.
+
+### Overlays
+
+Pixel pictures don't mix with text drawn on top of them, so while a toast, the command palette, a context menu or a modal screen is showing, they draw as half blocks and return to pixels after.
+
+Try it:
+
+```bash
+cargo run --example pixels --features images
+TEXTUAL_IMAGE_PROTOCOL=sixel cargo run --example pixels --features images
+```
+
+---
+
 ## Built-in Widgets
 
 textual-rs ships with 22+ ready-to-use widgets:
@@ -850,6 +898,7 @@ textual-rs ships with 22+ ready-to-use widgets:
 | `Sparkline` | Inline sparkline chart from a Vec of f64 values |
 | `Markdown` | Inline Markdown renderer (headers, lists, code blocks, emphasis) |
 | `Log` | Append-only scrolling log (push_line to add text) |
+| `Image` | Pixels over Kitty, Sixel or iTerm2, half blocks elsewhere (`images` feature) |
 
 ### Form Controls
 
