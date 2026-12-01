@@ -718,4 +718,24 @@ mod tests {
         unmount_widget(id, &mut ctx);
         assert!(!ctx.runtime_classes.borrow().contains_key(id));
     }
+
+    #[tokio::test]
+    async fn unmount_cancels_the_widgets_timers() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let mut ctx = AppContext::new();
+                let (tx, _rx) = flume::unbounded();
+                ctx.worker_tx = Some(tx);
+                let id = mount_widget(Box::new(SimpleWidget::new(false)), None, &mut ctx);
+                let every = ctx.set_interval(id, std::time::Duration::from_millis(10));
+                let once = ctx.set_timer(id, std::time::Duration::from_secs(60));
+                tokio::task::yield_now().await;
+                assert!(!every.is_finished() && !once.is_finished());
+                unmount_widget(id, &mut ctx);
+                tokio::task::yield_now().await;
+                assert!(every.is_finished(), "interval survived unmount");
+                assert!(once.is_finished(), "timer survived unmount");
+            })
+            .await;
+    }
 }
