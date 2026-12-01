@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-01
+
+### Fixed
+- The startup graphics query no longer swallows the first keypress when the terminal never answers (bare ptys, CI, scripted runs). textual-rs sends ratatui-image's query itself and polls stdin with a deadline instead of leaving a reader thread blocked on it. Detection rules are unchanged
+
+### Changed
+- `TestApp` carries its own tokio `LocalSet`, entered while mounting, rendering and handling events and driven by `Pilot::settle`. Tests whose widgets start timers or workers at mount no longer need to wrap themselves in a `LocalSet`; ones that still do keep working
+
 ## [0.6.8] - 2026-12-01
 
 ### Added
