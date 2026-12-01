@@ -57,7 +57,10 @@ impl Widget for Footer {
             .map(|w| w.key_bindings())
             .unwrap_or(&[]);
         for kb in focused.iter().filter(|kb| kb.show) {
-            bindings.push((format_key_code(&kb.key), kb.description.to_string()));
+            bindings.push((
+                format_binding(&kb.key, kb.modifiers),
+                kb.description.to_string(),
+            ));
         }
         let screen = ctx
             .screen_stack
@@ -70,7 +73,10 @@ impl Widget for Footer {
                 .iter()
                 .any(|f| f.key == kb.key && f.modifiers == kb.modifiers);
             if !shadowed {
-                bindings.push((format_key_code(&kb.key), kb.description.to_string()));
+                bindings.push((
+                    format_binding(&kb.key, kb.modifiers),
+                    kb.description.to_string(),
+                ));
             }
         }
         bindings.push(("Tab".to_string(), "Focus".to_string()));
@@ -105,6 +111,32 @@ impl Widget for Footer {
     }
 }
 
+/// A binding's label as shown in the footer: modifiers first ("Ctrl+R").
+/// A control or alt letter is shown upper-case, matching "Ctrl+P".
+fn format_binding(
+    key: &crossterm::event::KeyCode,
+    modifiers: crossterm::event::KeyModifiers,
+) -> String {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    let mut label = String::new();
+    if modifiers.contains(KeyModifiers::CONTROL) {
+        label.push_str("Ctrl+");
+    }
+    if modifiers.contains(KeyModifiers::ALT) {
+        label.push_str("Alt+");
+    }
+    // BackTab already reads "Shift+Tab".
+    if modifiers.contains(KeyModifiers::SHIFT) && *key != KeyCode::BackTab {
+        label.push_str("Shift+");
+    }
+    match key {
+        KeyCode::Char(' ') => label.push_str("Space"),
+        KeyCode::Char(c) if !label.is_empty() => label.extend(c.to_uppercase()),
+        _ => label.push_str(&format_key_code(key)),
+    }
+    label
+}
+
 fn format_key_code(key: &crossterm::event::KeyCode) -> String {
     use crossterm::event::KeyCode;
     match key {
@@ -125,5 +157,41 @@ fn format_key_code(key: &crossterm::event::KeyCode) -> String {
         KeyCode::PageDown => "PgDn".to_string(),
         KeyCode::F(n) => format!("F{}", n),
         _ => format!("{:?}", key),
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::format_binding;
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    #[test]
+    fn labels_carry_their_modifiers() {
+        assert_eq!(
+            format_binding(&KeyCode::Char('r'), KeyModifiers::CONTROL),
+            "Ctrl+R"
+        );
+        assert_eq!(format_binding(&KeyCode::Char('q'), KeyModifiers::NONE), "q");
+        assert_eq!(
+            format_binding(
+                &KeyCode::Char('s'),
+                KeyModifiers::CONTROL | KeyModifiers::ALT
+            ),
+            "Ctrl+Alt+S"
+        );
+        assert_eq!(
+            format_binding(&KeyCode::Up, KeyModifiers::SHIFT),
+            "Shift+Up"
+        );
+        assert_eq!(format_binding(&KeyCode::F(5), KeyModifiers::NONE), "F5");
+        assert_eq!(
+            format_binding(&KeyCode::Char(' '), KeyModifiers::NONE),
+            "Space"
+        );
+        // BackTab already means Shift+Tab.
+        assert_eq!(
+            format_binding(&KeyCode::BackTab, KeyModifiers::SHIFT),
+            "Shift+Tab"
+        );
     }
 }

@@ -262,9 +262,10 @@ mod widget {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::widgets::StatefulWidget;
+    use ratatui::widgets::Widget as _;
     use ratatui_image::picker::{Picker, ProtocolType};
-    use ratatui_image::protocol::kitty::StatefulKitty;
-    use ratatui_image::protocol::{StatefulProtocol, StatefulProtocolType};
+    use ratatui_image::protocol::kitty::Kitty;
+    use ratatui_image::protocol::{Protocol, StatefulProtocol};
     use ratatui_image::{Resize, StatefulImage};
 
     use crate::widget::context::AppContext;
@@ -301,6 +302,12 @@ mod widget {
         /// [`Image::set_max_fps`].
         max_fps: Cell<Option<Option<f32>>>,
         last_encode: Cell<Option<std::time::Instant>>,
+        /// Kitty picture at its own pixel size, and the area it was laid out
+        /// for. Kitty scales it to the cells named by c= and r=.
+        kitty: RefCell<Option<(Rect, Protocol)>>,
+        /// Area the Sixel picture was cropped for (rows given up at the
+        /// bottom of the screen depend on it).
+        state_area: Cell<Option<Rect>>,
     }
 
     /// A Kitty image id that no other picture in this process uses, and that
@@ -340,6 +347,8 @@ mod widget {
                 kitty_id: next_kitty_id(),
                 max_fps: Cell::new(None),
                 last_encode: Cell::new(None),
+                kitty: RefCell::new(None),
+                state_area: Cell::new(None),
             }
         }
 
@@ -366,6 +375,47 @@ mod widget {
         pub fn with_max_fps(self, fps: Option<f32>) -> Self {
             self.set_max_fps(fps);
             self
+        }
+
+        /// Kitty: send the picture at its own pixel size and let the terminal
+        /// scale it onto the placeholder grid. ratatui-image's stateful path
+        /// upscales to the area first, which for an animation is many times
+        /// the bytes for the same result.
+        fn render_kitty(
+            &self,
+            picker: &Picker,
+            area: Rect,
+            buf: &mut Buffer,
+            stale: bool,
+            too_soon: bool,
+        ) {
+            let mut kitty = self.kitty.borrow_mut();
+            let rebuild = match kitty.as_ref() {
+                None => true,
+                Some((laid_out, _)) => *laid_out != area || (stale && !too_soon),
+            };
+            if rebuild {
+                let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
+                let fit = Resize::Scale(None).size_for(&img, picker.font_size(), area.as_size());
+                let size = ratatui::layout::Size::new(
+                    fit.width.min(area.width),
+                    fit.height.min(area.height),
+                );
+                // Always zlib: every Kitty that speaks Unicode placeholders
+                // accepts o=z.
+                match Kitty::new(img, size, self.kitty_id, picker.tmux_detected(), true) {
+                    Ok(k) => *kitty = Some((area, Protocol::Kitty(k))),
+                    Err(_) => return,
+                }
+                self.last_encode.set(Some(std::time::Instant::now()));
+            } else if stale {
+                self.stale.set(true);
+            }
+            if let Some((_, proto)) = kitty.as_ref() {
+                ratatui_image::Image::new(proto).render(area, buf);
+                let size = proto.size();
+                add_kitty_placement_size(buf, area, size.width, size.height);
+            }
         }
 
         /// Current picture size in pixels.
@@ -439,52 +489,51 @@ mod widget {
                 (Some(fps), Some(last)) if fps > 0.0 => last.elapsed().as_secs_f32() < 1.0 / fps,
                 _ => false,
             };
-            if state.is_none() || (stale && !too_soon) {
-                let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
-                *state = Some(if picker.protocol_type() == ProtocolType::Kitty {
-                    // Same as picker.new_resize_protocol, but with our fixed id.
-                    // Always zlib: every Kitty that speaks Unicode placeholders
-                    // accepts o=z, and raw RGBA at animation rates is megabytes
-                    // a second (more than tmux passes through comfortably).
-                    let kitty = StatefulKitty::new(self.kitty_id, picker.tmux_detected(), true);
-                    StatefulProtocol::new(
-                        img,
-                        picker.font_size(),
-                        None,
-                        StatefulProtocolType::Kitty(kitty),
-                    )
-                } else {
-                    picker.new_resize_protocol(img)
-                });
+            if picker.protocol_type() == ProtocolType::Kitty {
+                drop(state);
+                self.render_kitty(picker, area, buf, stale, too_soon);
+                return;
+            }
+            // Sixel: band-aligned rows, off the last screen row, or the
+            // terminal scrolls (see sixel_rows).
+            let font = picker.font_size();
+            let is_sixel = picker.protocol_type() == ProtocolType::Sixel;
+            let rows = if is_sixel {
+                super::sixel_rows(area.height, font.height, area.y, ctx.terminal_size.1)
+            } else {
+                area.height
+            };
+            let relayout = is_sixel && self.state_area.get() != Some(area);
+            if state.is_none() || (stale && !too_soon) || relayout {
+                let mut img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
+                if rows < area.height {
+                    // Scale for the full area, then crop the rows given up:
+                    // rescaling into fewer rows would narrow the picture too.
+                    let fit = Resize::Scale(None).size_for(&img, font, area.as_size());
+                    if fit.height > rows {
+                        let w = u32::from(fit.width) * u32::from(font.width);
+                        let h = u32::from(fit.height) * u32::from(font.height);
+                        img = img
+                            .resize_exact(w, h, image::imageops::FilterType::Triangle)
+                            .crop_imm(0, 0, w, u32::from(rows) * u32::from(font.height));
+                    }
+                }
+                *state = Some(picker.new_resize_protocol(img));
+                self.state_area.set(Some(area));
                 self.last_encode.set(Some(std::time::Instant::now()));
             } else if stale {
                 self.stale.set(true);
             }
-            // Sixel: band-aligned rows, off the last screen row, or the
-            // terminal scrolls. Rows given up are cleared.
-            let area = if matches!(
-                state.as_ref().map(|p| p.protocol_type()),
-                Some(StatefulProtocolType::Sixel(_))
-            ) {
-                let rows = super::sixel_rows(
-                    area.height,
-                    picker.font_size().height,
-                    area.y,
-                    ctx.terminal_size.1,
-                );
-                for y in area.y + rows..area.bottom() {
-                    for x in area.left()..area.right() {
-                        if let Some(cell) = buf.cell_mut((x, y)) {
-                            cell.reset();
-                        }
+            for y in area.y + rows..area.bottom() {
+                for x in area.left()..area.right() {
+                    if let Some(cell) = buf.cell_mut((x, y)) {
+                        cell.reset();
                     }
                 }
-                Rect {
-                    height: rows,
-                    ..area
-                }
-            } else {
-                area
+            }
+            let area = Rect {
+                height: rows,
+                ..area
             };
             if area.height == 0 {
                 return;
@@ -493,15 +542,6 @@ mod widget {
                 StatefulImage::default()
                     .resize(Resize::Scale(None))
                     .render(area, buf, proto);
-                if matches!(proto.protocol_type(), StatefulProtocolType::Kitty(_)) {
-                    let grid = proto.size_for(Resize::Scale(None), area.as_size());
-                    add_kitty_placement_size(
-                        buf,
-                        area,
-                        grid.width.min(area.width),
-                        grid.height.min(area.height),
-                    );
-                }
             }
         }
     }
@@ -754,5 +794,43 @@ mod widget_tests {
             CellDiffOption::Skip,
             "last row must stay text"
         );
+    }
+
+    #[test]
+    fn kitty_sends_native_pixels_and_lets_the_terminal_scale() {
+        // A 4x4 picture shown over 8x4 cells: Kitty scales it with c=/r=, so
+        // transmitting 80x80 upscaled pixels would be 400x the data for nothing.
+        let ctx = ctx_with(ProtocolType::Kitty);
+        let img = Image::from_rgba(4, 4, vec![200; 4 * 4 * 4]);
+        let sym = first_symbol(&img, &ctx, Rect::new(0, 0, 8, 4));
+        assert!(
+            sym.contains("s=4,v=4,"),
+            "expected native size: {}",
+            &sym[..sym.len().min(90)]
+        );
+        assert!(
+            sym.contains("c=8,r=4,") || sym.contains("c=8,r=4"),
+            "{}",
+            &sym[..sym.len().min(90)]
+        );
+    }
+
+    #[test]
+    fn sixel_trim_crops_rows_instead_of_shrinking_the_width() {
+        let mut ctx = ctx_with(ProtocolType::Sixel);
+        ctx.terminal_size = (8, 4);
+        let area = Rect::new(0, 0, 8, 4);
+        // Square: fills 8x4 cells of 10x20 px exactly.
+        let img = Image::from_rgba(8, 8, vec![90; 8 * 8 * 4]);
+        let mut buf = Buffer::empty(area);
+        img.render(&ctx, area, &mut buf);
+        // The last row is given up, but the picture keeps its full width.
+        assert_eq!(
+            buf.cell((7, 0)).unwrap().diff_option,
+            CellDiffOption::Skip,
+            "width shrank"
+        );
+        assert_eq!(buf.cell((7, 2)).unwrap().diff_option, CellDiffOption::Skip);
+        assert_ne!(buf.cell((7, 3)).unwrap().diff_option, CellDiffOption::Skip);
     }
 }
