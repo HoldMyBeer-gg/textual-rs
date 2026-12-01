@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-01
+
+### Fixed
+- `border: mcgugan-box ...` is parsed. The CSS reference documents `mcgugan-box` and four examples use it, but the parser only knew `mcgugan` and `inner`, so those borders were silently dropped
+- The `screen_stack` example's modal dialog drew its title and message in `render` while its children were laid out over the same rows, so the text overlapped ("YoPress Enter or Esc to dismissn screen."). They are children now
+
 ## [0.7.0] - 2026-12-01
 
 Minor bump because `ComputedStyle` gained a public field.

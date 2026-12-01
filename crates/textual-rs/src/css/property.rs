@@ -245,7 +245,7 @@ fn parse_property_value<'i>(
                 "double" => BorderStyle::Double,
                 "ascii" => BorderStyle::Ascii,
                 "tall" => BorderStyle::Tall,
-                "inner" | "mcgugan" => BorderStyle::McguganBox,
+                "inner" | "mcgugan" | "mcgugan-box" => BorderStyle::McguganBox,
                 other => {
                     return Err(location.new_custom_error(PropertyParseError::InvalidValue(
                         format!("unknown border style: {}", other),
@@ -651,6 +651,20 @@ mod tests {
     }
 
     // --- Border + variable tests ---
+
+    #[test]
+    fn parse_border_mcgugan_box_as_documented() {
+        // The CSS reference and the examples spell it `mcgugan-box`; the
+        // parser only knew `mcgugan` and `inner`, so those borders vanished.
+        assert_eq!(
+            parse_decl_value("border: mcgugan-box $primary"),
+            TcssValue::BorderWithVariable(BorderStyle::McguganBox, "primary".to_string())
+        );
+        assert_eq!(
+            parse_decl_value("border: mcgugan-box"),
+            TcssValue::Border(BorderStyle::McguganBox)
+        );
+    }
 
     #[test]
     fn parse_border_tall_variable() {
