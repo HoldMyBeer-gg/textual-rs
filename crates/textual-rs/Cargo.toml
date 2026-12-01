@@ -32,12 +32,16 @@ walkdir = "2"
 ratatui-image = { version = "11.1.0", default-features = false, features = ["crossterm"], optional = true }
 image = { version = "0.25.6", default-features = false, optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# Startup graphics query: poll stdin with a deadline (images feature).
+rustix = { version = "1", features = ["event", "stdio"], optional = true }
+
 [package.metadata.docs.rs]
 features = ["images"]
 
 [features]
 # Real pixel images over Sixel, Kitty or iTerm2, with half blocks as the fallback.
-images = ["dep:ratatui-image", "dep:image"]
+images = ["dep:ratatui-image", "dep:image", "dep:rustix"]
 
 [dev-dependencies]
 insta = "1.46.3"

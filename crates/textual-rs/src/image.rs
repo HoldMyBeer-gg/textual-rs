@@ -103,6 +103,118 @@ pub fn cell_size_from_window(cols: u16, rows: u16, px_w: u16, px_h: u16) -> Opti
     Some((px_w / cols, px_h / rows))
 }
 
+/// What a terminal said to the startup graphics query.
+#[cfg(feature = "images")]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct QueryReplies {
+    /// Anything came back at all.
+    pub answered: bool,
+    /// It accepted the Kitty graphics query.
+    pub kitty: bool,
+    /// Its device attributes list Sixel.
+    pub sixel: bool,
+    /// Its cell size in pixels, `(width, height)`.
+    pub cell: Option<(u16, u16)>,
+}
+
+/// Read replies to the graphics query until the terminal's status report,
+/// or until `timeout`. `next` returns the bytes available within the time
+/// given, or `None` if none arrived; it must not block past it. Nothing is
+/// read after the status report or the deadline, so no keypress is lost to
+/// a reader left waiting on stdin.
+#[cfg(feature = "images")]
+pub(crate) fn read_query_replies(
+    timeout: std::time::Duration,
+    mut next: impl FnMut(std::time::Duration) -> Option<Vec<u8>>,
+) -> QueryReplies {
+    use ratatui_image::picker::cap_parser::{Parser, Response};
+    let deadline = std::time::Instant::now() + timeout;
+    let mut parser = Parser::new();
+    let mut replies = QueryReplies::default();
+    loop {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return replies;
+        }
+        let Some(bytes) = next(deadline - now) else {
+            continue;
+        };
+        for byte in bytes {
+            for response in parser.push(char::from(byte)) {
+                replies.answered = true;
+                match response {
+                    Response::Kitty => replies.kitty = true,
+                    Response::Sixel => replies.sixel = true,
+                    Response::CellSize(Some(cell)) => replies.cell = Some(cell),
+                    Response::Status => return replies,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// Send the graphics query and read the replies from stdin, polling with a
+/// deadline. Must run in raw mode, before anything else reads stdin.
+#[cfg(all(feature = "images", unix))]
+pub(crate) fn query_terminal(is_tmux: bool, timeout: std::time::Duration) -> QueryReplies {
+    use ratatui_image::picker::cap_parser::{Parser, QueryStdioOptions};
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    use std::io::Write;
+    use std::os::fd::AsFd;
+
+    let query = Parser::query(is_tmux, QueryStdioOptions::default());
+    let mut out = std::io::stdout();
+    if out
+        .write_all(query.as_bytes())
+        .and_then(|_| out.flush())
+        .is_err()
+    {
+        return QueryReplies::default();
+    }
+    let stdin = std::io::stdin();
+    let fd = stdin.as_fd();
+    read_query_replies(timeout, |remaining| {
+        let wait = Timespec {
+            tv_sec: remaining.as_secs().try_into().unwrap_or(i64::MAX),
+            tv_nsec: remaining.subsec_nanos().into(),
+        };
+        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+        match poll(&mut fds, Some(&wait)) {
+            Ok(n) if n > 0 => {
+                let mut buf = [0u8; 256];
+                match rustix::io::read(fd, &mut buf) {
+                    Ok(n) if n > 0 => Some(buf[..n].to_vec()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Pick the protocol from the query replies. Konsole and WezTerm answer the
+/// Kitty and Sixel queries but draw them badly, so their replies aren't
+/// trusted (as in ratatui-image); a Kitty window attached to a tmux session
+/// started elsewhere still gets Kitty. With nothing usable, `env_fallback`
+/// (ratatui-image's environment hints, such as iTerm2) applies.
+#[cfg(feature = "images")]
+pub(crate) fn choose_protocol(
+    replies: &QueryReplies,
+    distrusted: bool,
+    env_fallback: ratatui_image::picker::ProtocolType,
+    attached_kitty: bool,
+) -> ratatui_image::picker::ProtocolType {
+    use ratatui_image::picker::ProtocolType;
+    if attached_kitty || (!distrusted && replies.kitty) {
+        ProtocolType::Kitty
+    } else if !distrusted && replies.sixel {
+        ProtocolType::Sixel
+    } else {
+        env_fallback
+    }
+}
+
 /// Whether the terminal attached right now is Kitty, judged from `TERM` and,
 /// inside tmux, the attached client's terminal name.
 ///
@@ -219,6 +331,77 @@ mod tests {
         assert_eq!(sixel_rows(12, 20, 28, 40), 10);
         // No room at all.
         assert_eq!(sixel_rows(5, 20, 39, 40), 0);
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn replies_are_read_until_the_status_report() {
+        use std::time::Duration;
+        // Kitty OK, DA1 with Sixel (4), cell size 9x20, then the status report.
+        let mut chunks = vec![
+            b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;22c".to_vec(),
+            b"\x1b[6;20;9t\x1b[0n".to_vec(),
+            b"q".to_vec(), // a keypress after the status: must not be read
+        ]
+        .into_iter();
+        let mut reads = 0;
+        let replies = read_query_replies(Duration::from_secs(1), |_| {
+            reads += 1;
+            chunks.next()
+        });
+        assert!(replies.answered);
+        assert!(replies.kitty && replies.sixel);
+        assert_eq!(replies.cell, Some((9, 20)));
+        assert_eq!(reads, 2, "read past the status report");
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn a_silent_terminal_times_out_without_blocking() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let replies = read_query_replies(Duration::from_millis(100), |remaining| {
+            // A poll that finds nothing waits out its timeout and returns.
+            std::thread::sleep(remaining.min(Duration::from_millis(20)));
+            None
+        });
+        assert!(!replies.answered);
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn protocol_choice_follows_replies_blacklist_and_attached_kitty() {
+        use ratatui_image::picker::ProtocolType::*;
+        let r = |kitty, sixel| QueryReplies {
+            answered: true,
+            kitty,
+            sixel,
+            cell: None,
+        };
+        assert_eq!(
+            choose_protocol(&r(true, true), false, Halfblocks, false),
+            Kitty
+        );
+        assert_eq!(
+            choose_protocol(&r(false, true), false, Halfblocks, false),
+            Sixel
+        );
+        assert_eq!(
+            choose_protocol(&r(false, false), false, Iterm2, false),
+            Iterm2,
+            "env hint"
+        );
+        // Konsole/WezTerm: their Kitty and Sixel replies aren't trusted...
+        assert_eq!(
+            choose_protocol(&r(true, true), true, Halfblocks, false),
+            Halfblocks
+        );
+        // ...unless the attached terminal is really Kitty.
+        assert_eq!(
+            choose_protocol(&r(false, false), true, Halfblocks, true),
+            Kitty
+        );
     }
 
     #[test]
