@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-01
+
+### Added
+- Text over Sixel and iTerm2 pictures. Cells under those pictures are marked Skip, so text drawn there never reached the terminal, and each new picture frame painted over text. After the frame, text cells are sent (after the picture) with a backdrop from the pixels under them, and sent again whenever the picture changes; text in the picture's first cell keeps the picture escape, wrapped in cursor save and restore
+
 ## [0.6.7] - 2026-12-01
 
 ### Added
