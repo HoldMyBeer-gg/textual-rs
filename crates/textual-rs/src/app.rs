@@ -484,6 +484,13 @@ impl App {
         let rt = Builder::new_current_thread().enable_all().build()?;
         let local = LocalSet::new();
         let result = local.block_on(&rt, self.run_async());
+        crate::diag::set_screen_owned(false);
+        if let Some(path) = crate::diag::log_path() {
+            eprintln!(
+                "[textual-rs] diagnostics written while the app ran: {}",
+                path.display()
+            );
+        }
         // After the terminal is restored, so it lands in the shell, not on top
         // of the app's first row. Includes the image protocol detected at start.
         if std::env::var_os("TEXTUAL_RS_DEBUG").is_some() {
@@ -501,6 +508,8 @@ impl App {
         self._owner = Some(Owner::new());
 
         let _guard = TerminalGuard::new()?;
+        // From here until the guard drops, stderr is the app's screen.
+        crate::diag::set_screen_owned(true);
 
         // Ask about image support while nothing else is reading stdin.
         #[cfg(feature = "images")]
@@ -918,7 +927,7 @@ impl App {
                                     if let Ok(css_text) = std::fs::read_to_string(&watch.path) {
                                         let (new_sheet, errors) = Stylesheet::parse(&css_text);
                                         for err in &errors {
-                                            eprintln!("[textual-rs] CSS hot-reload parse error in {:?}: {}", watch.path, err);
+                                            crate::diag::diag!("[textual-rs] CSS hot-reload parse error in {:?}: {}", watch.path, err);
                                         }
                                         // Replace the stylesheet at the stored index
                                         if watch.stylesheet_index < self.stylesheets.len() {
@@ -929,7 +938,7 @@ impl App {
                                         }
                                         any_changed = true;
                                         #[cfg(debug_assertions)]
-                                        eprintln!("[textual-rs] Hot-reloaded CSS from {:?}", watch.path);
+                                        crate::diag::diag!("[textual-rs] Hot-reloaded CSS from {:?}", watch.path);
                                     }
                                 }
                             }

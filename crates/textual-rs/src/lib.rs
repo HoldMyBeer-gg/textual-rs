@@ -80,6 +80,7 @@ pub mod app;
 pub mod canvas;
 pub mod command;
 pub mod css;
+pub(crate) mod diag;
 pub mod event;
 pub mod hyperlink;
 pub mod image;

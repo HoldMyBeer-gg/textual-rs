@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-01
+
+### Fixed
+- Kitty pictures are sent at their own pixel size and scaled by the terminal onto the placeholder grid, instead of upscaled first: far fewer bytes, and in tmux the picture no longer shows squeezed into one row for a few seconds after a toast
+- A Sixel picture that gives up rows at the bottom of the screen is cropped instead of rescaled, so it keeps its full width
+- Footer labels include modifiers ("Ctrl+R", not "r") for screen and widget bindings
+- Diagnostic output (`TEXTUAL_RS_DEBUG` dispatch tracing, CSS hot-reload messages) no longer prints onto the app's screen while it runs: it goes to a log file in the temp directory, whose path is printed on exit. Redirected stderr still gets every line
+
 ## [0.6.0] - 2026-12-01
 
 Real pixel images. Minor bump because `TerminalCaps` gained public fields.

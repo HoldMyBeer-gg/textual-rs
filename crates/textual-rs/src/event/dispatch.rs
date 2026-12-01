@@ -35,7 +35,7 @@ pub fn dispatch_message(target: WidgetId, message: &dyn Any, ctx: &AppContext) -
             .iter()
             .filter_map(|&id| ctx.arena.get(id).map(|w| w.widget_type_name()))
             .collect();
-        eprintln!(
+        crate::diag::diag!(
             "[textual-rs dispatch] {} → [{}]",
             type_name,
             widget_names.join(", ")
@@ -46,7 +46,7 @@ pub fn dispatch_message(target: WidgetId, message: &dyn Any, ctx: &AppContext) -
         if let Some(widget) = ctx.arena.get(id) {
             if widget.on_event(message, ctx) == EventPropagation::Stop {
                 if dbg {
-                    eprintln!(
+                    crate::diag::diag!(
                         "[textual-rs dispatch]   stopped at {} (index {})",
                         widget.widget_type_name(),
                         i
@@ -58,7 +58,9 @@ pub fn dispatch_message(target: WidgetId, message: &dyn Any, ctx: &AppContext) -
     }
 
     if dbg {
-        eprintln!("[textual-rs dispatch]   no handler matched — message bubbled to root unhandled");
+        crate::diag::diag!(
+            "[textual-rs dispatch]   no handler matched: message bubbled to root unhandled"
+        );
     }
     EventPropagation::Continue
 }

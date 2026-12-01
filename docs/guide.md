@@ -975,7 +975,7 @@ There is no global `q` binding — quit behaviour is the application's responsib
 
 ### Dispatch tracing
 
-Set `TEXTUAL_RS_DEBUG=1` to log every message dispatch to stderr, and to print the detected terminal capabilities (including the image protocol and cell size) when the app exits:
+Set `TEXTUAL_RS_DEBUG=1` to log every message dispatch, and to print the detected terminal capabilities (including the image protocol and cell size) when the app exits. While the app owns the screen, these lines go to a log file in the temp directory (its path is printed on exit) so they don't scroll the UI; redirect stderr (`2>debug.log`) to get them in a file of your choosing:
 
 ```
 TEXTUAL_RS_DEBUG=1 cargo run
@@ -985,7 +985,7 @@ Output shows the message type, the full widget bubble chain, where `Stop` was re
 
 ```
 [textual-rs dispatch] myapp::workers::RefreshResult → [DataTable, Screen]
-[textual-rs dispatch]   no handler matched — message bubbled to root unhandled
+[textual-rs dispatch]   no handler matched: message bubbled to root unhandled
 ```
 
 This is particularly useful when worker results go silent — the most common cause is a type mismatch in `downcast_ref` inside `on_event`.
