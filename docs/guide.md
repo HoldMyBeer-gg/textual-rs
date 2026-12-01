@@ -985,7 +985,7 @@ Output shows the message type, the full widget bubble chain, where `Stop` was re
 
 ```
 [textual-rs dispatch] myapp::workers::RefreshResult → [DataTable, Screen]
-[textual-rs dispatch]   no handler matched — message bubbled to root unhandled
+[textual-rs dispatch]   no handler matched: message bubbled to root unhandled
 ```
 
 This is particularly useful when worker results go silent — the most common cause is a type mismatch in `downcast_ref` inside `on_event`.
