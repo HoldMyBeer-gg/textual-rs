@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-01
+
+### Fixed
+- Sixel pictures no longer cover the top of the row below them. Sixel draws in 6-pixel bands, so with 26-pixel cells a 4-row picture (104 px) was drawn 108 px tall and hid the next row's text. The frame is now cut to the rows allowed and rounded down to whole bands (at most 5 px lost), and encoded at exactly that size
+- The few pixels such a cut leaves under the picture are painted in the cells' own background instead of the terminal's erase colour (black in Konsole)
+
 ## [0.6.9] - 2026-12-01
 
 ### Fixed
