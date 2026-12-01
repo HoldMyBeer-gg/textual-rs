@@ -159,6 +159,16 @@ Sidebar { flex-grow: 0; }   /* Does not grow */
 
 Multiple siblings with `flex-grow` share space proportionally (e.g., `1` and `2` gives 1/3 and 2/3).
 
+### flex-shrink
+
+How much a widget gives up when its parent is too small. Default: `1`. `0` keeps its size.
+
+```css
+StatusBar { height: 1; flex-shrink: 0; }
+```
+
+`Header` and `Footer` default to `flex-shrink: 0`.
+
 ### width / height
 
 Set explicit dimensions.
@@ -483,8 +493,8 @@ Button        { border: heavy; min-width: 16; height: 3; text-align: center; }
 Checkbox      { height: 1; }
 Collapsible   { min-height: 1; }
 DataTable     { border: rounded; min-height: 5; }
-Footer        { height: 1; }
-Header        { height: 1; }
+Footer        { height: 1; flex-shrink: 0; }
+Header        { height: 1; flex-shrink: 0; }
 Horizontal    { layout-direction: horizontal; }
 Input         { border: rounded; height: 3; }
 Label         { min-height: 1; }

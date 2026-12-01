@@ -25,8 +25,8 @@ Checkbox { height: 1; }
 Collapsible { min-height: 1; }
 DataTable { border: inner; min-height: 5; }
 DirectoryTree { border: rounded; min-height: 5; flex-grow: 1; }
-Footer { height: 1; }
-Header { height: 1; }
+Footer { height: 1; flex-shrink: 0; }
+Header { height: 1; flex-shrink: 0; }
 Horizontal { layout-direction: horizontal; }
 Input { border: inner; height: 3; }
 Label { min-height: 1; }
@@ -407,25 +407,19 @@ impl App {
         #[cfg(debug_assertions)]
         eprintln!("[textual-rs] Terminal: {:?}", self.ctx.terminal_caps);
 
-        // Mount root screen
-        if let Some(factory) = self.root_screen_factory.take() {
-            let root_screen = factory();
-            push_screen(root_screen, &mut self.ctx);
-        }
-
         let (tx, rx) = flume::unbounded::<AppEvent>();
 
         // Store event sender on AppContext so widgets and effects can post events.
         self.ctx.event_tx = Some(tx.clone());
 
-        // Create dedicated worker result channel. The sender is stored on AppContext
-        // so run_worker can send results; we poll the receiver in the select! loop.
-        // Must be initialized before the initial render so widgets can spawn workers
-        // from their first render() invocation.
-        let (worker_tx, worker_rx) =
-            flume::unbounded::<(WidgetId, Box<dyn std::any::Any + Send>)>();
-        self.ctx.worker_tx = Some(worker_tx);
-        self.worker_rx = Some(worker_rx);
+        // Worker channel before mounting, so on_mounted can start workers.
+        self.init_worker_channel();
+
+        // Mount root screen
+        if let Some(factory) = self.root_screen_factory.take() {
+            let root_screen = factory();
+            push_screen(root_screen, &mut self.ctx);
+        }
 
         // Initial render
         self.full_render_pass(&mut terminal)?;
@@ -989,6 +983,32 @@ impl App {
     /// Expose TaffyBridge for test assertions (e.g., verifying computed Rects).
     pub fn bridge(&self) -> &TaffyBridge {
         &self.bridge
+    }
+
+    /// Create the worker result channel: the sender goes on AppContext for
+    /// `run_worker`, the receiver stays here. Must run before any widget mounts.
+    pub(crate) fn init_worker_channel(&mut self) {
+        let (worker_tx, worker_rx) =
+            flume::unbounded::<(WidgetId, Box<dyn std::any::Any + Send>)>();
+        self.ctx.worker_tx = Some(worker_tx);
+        self.worker_rx = Some(worker_rx);
+    }
+
+    /// Move finished worker results into the message queue. Returns true if any
+    /// arrived. Used by `TestApp`; `App::run` polls the receiver directly.
+    pub(crate) fn drain_worker_results(&mut self) -> bool {
+        let Some(rx) = self.worker_rx.as_ref() else {
+            return false;
+        };
+        let mut any = false;
+        while let Ok((source_id, payload)) = rx.try_recv() {
+            self.ctx
+                .message_queue
+                .borrow_mut()
+                .push((source_id, payload));
+            any = true;
+        }
+        any
     }
 
     /// Set the event sender on AppContext. Used by TestApp for headless testing.

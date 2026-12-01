@@ -38,6 +38,7 @@ pub fn taffy_style_from_computed(s: &ComputedStyle) -> taffy::Style {
             LayoutDirection::Horizontal => FlexDirection::Row,
         },
         flex_grow,
+        flex_shrink: s.flex_shrink,
         size: taffy::geometry::Size {
             width: tcss_dim_to_dimension(s.width),
             height: tcss_dim_to_dimension(s.height),

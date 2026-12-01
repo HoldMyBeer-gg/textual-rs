@@ -220,6 +220,9 @@ pub struct ComputedStyle {
     pub dock: Option<DockEdge>,
     /// Flex grow factor for proportional size allocation.
     pub flex_grow: f32,
+    /// Flex shrink factor: how much the widget gives up when its parent is too
+    /// small. 0 keeps its size. Defaults to 1.
+    pub flex_shrink: f32,
     /// Grid column track definitions.
     pub grid_columns: Option<Vec<TcssDimension>>,
     /// Grid row track definitions.
@@ -254,6 +257,7 @@ impl Default for ComputedStyle {
             opacity: 1.0,
             dock: None,
             flex_grow: 0.0,
+            flex_shrink: 1.0,
             grid_columns: None,
             grid_rows: None,
             hatch: None,
@@ -457,6 +461,11 @@ impl ComputedStyle {
                 "flex-grow" => {
                     if let TcssValue::Float(v) = decl.value {
                         self.flex_grow = v;
+                    }
+                }
+                "flex-shrink" => {
+                    if let TcssValue::Float(v) = decl.value {
+                        self.flex_shrink = v;
                     }
                 }
                 "grid-template-columns" => {
