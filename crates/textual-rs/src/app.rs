@@ -110,6 +110,8 @@ pub struct App {
     /// Key binding for cycling themes. Default: F5.
     /// Override with [`App::with_theme_cycle_key`] if needed.
     theme_cycle_key: (KeyCode, KeyModifiers),
+    /// Protocol the app asked for; see [`App::with_image_protocol`].
+    image_protocol: Option<crate::image::ImageProtocol>,
     /// `(min_columns, class)` pairs; see [`App::with_horizontal_breakpoints`].
     horizontal_breakpoints: Vec<(u16, String)>,
     /// `(min_rows, class)` pairs; see [`App::with_vertical_breakpoints`].
@@ -174,6 +176,7 @@ impl App {
             mouse_capture_active: true,
             theme_cycle_key: (KeyCode::F(5), KeyModifiers::NONE),
             theme_changed_cb: None,
+            image_protocol: None,
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: false,
@@ -208,9 +211,76 @@ impl App {
             mouse_capture_active: true,
             theme_cycle_key: (KeyCode::F(5), KeyModifiers::NONE),
             theme_changed_cb: None,
+            image_protocol: None,
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: true,
+        }
+    }
+
+    /// Builder: draw images with this protocol instead of the detected one.
+    ///
+    /// The `TEXTUAL_IMAGE_PROTOCOL` environment variable still wins, so a user
+    /// can correct it for their terminal. Needs the `images` feature to draw
+    /// anything but half blocks.
+    pub fn with_image_protocol(mut self, protocol: crate::image::ImageProtocol) -> Self {
+        self.image_protocol = Some(protocol);
+        self
+    }
+
+    /// Settle the image protocol without asking the terminal (tests). Cells
+    /// get a nominal pixel size, which only matters for pixel protocols.
+    pub(crate) fn init_images_headless(&mut self) {
+        #[cfg(feature = "images")]
+        let cell = {
+            let picker = ratatui_image::picker::Picker::halfblocks();
+            let font = picker.font_size();
+            self.ctx.image_picker = Some(picker);
+            (font.width, font.height)
+        };
+        #[cfg(not(feature = "images"))]
+        let cell = (10, 20);
+        self.set_image_protocol(crate::image::ImageProtocol::Halfblocks, cell);
+    }
+
+    /// Ask the terminal which image protocol it speaks and how big a cell is.
+    /// Must run after raw mode is on and before the input reader starts.
+    #[cfg(feature = "images")]
+    fn init_images_live(&mut self) {
+        use crate::image::ImageProtocol;
+        use ratatui_image::picker::{Picker, ProtocolType};
+        let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
+        let detected = match picker.protocol_type() {
+            ProtocolType::Halfblocks => ImageProtocol::Halfblocks,
+            ProtocolType::Sixel => ImageProtocol::Sixel,
+            ProtocolType::Kitty => ImageProtocol::Kitty,
+            ProtocolType::Iterm2 => ImageProtocol::Iterm2,
+        };
+        let font = picker.font_size();
+        self.ctx.image_picker = Some(picker);
+        self.set_image_protocol(detected, (font.width, font.height));
+    }
+
+    /// Apply the override order to `detected` and record the result.
+    fn set_image_protocol(&mut self, detected: crate::image::ImageProtocol, cell: (u16, u16)) {
+        use crate::image::{resolve_protocol, ImageProtocol};
+        let chosen = if cfg!(feature = "images") {
+            resolve_protocol(ImageProtocol::from_env(), self.image_protocol, detected)
+        } else {
+            ImageProtocol::Halfblocks
+        };
+        self.ctx.terminal_caps.image_protocol = chosen;
+        self.ctx.terminal_caps.cell_pixel_size = Some(cell);
+        #[cfg(feature = "images")]
+        {
+            use ratatui_image::picker::{Picker, ProtocolType};
+            let picker = self.ctx.image_picker.get_or_insert_with(Picker::halfblocks);
+            picker.set_protocol_type(match chosen {
+                ImageProtocol::Halfblocks => ProtocolType::Halfblocks,
+                ImageProtocol::Sixel => ProtocolType::Sixel,
+                ImageProtocol::Kitty => ProtocolType::Kitty,
+                ImageProtocol::Iterm2 => ProtocolType::Iterm2,
+            });
         }
     }
 
@@ -401,6 +471,12 @@ impl App {
         self._owner = Some(Owner::new());
 
         let _guard = TerminalGuard::new()?;
+
+        // Ask about image support while nothing else is reading stdin.
+        #[cfg(feature = "images")]
+        self.init_images_live();
+        #[cfg(not(feature = "images"))]
+        self.init_images_headless();
         let backend = CrosstermBackend::new(std::io::stdout());
         let mut terminal = Terminal::new(backend)?;
 

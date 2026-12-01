@@ -157,6 +157,11 @@ pub struct TerminalCaps {
     pub iterm_images: bool,
     /// Overall rendering quality level, derived from other capabilities.
     pub rendering_quality: RenderingQuality,
+    /// How images are drawn. Half blocks until the startup query (with the
+    /// `images` feature) or an override says otherwise; see [`crate::image`].
+    pub image_protocol: crate::image::ImageProtocol,
+    /// Size of one cell in pixels as `(width, height)`, when known.
+    pub cell_pixel_size: Option<(u16, u16)>,
 }
 
 impl TerminalCaps {
@@ -196,6 +201,8 @@ impl TerminalCaps {
             sixel,
             iterm_images,
             rendering_quality,
+            image_protocol: crate::image::ImageProtocol::Halfblocks,
+            cell_pixel_size: None,
         }
     }
 }
