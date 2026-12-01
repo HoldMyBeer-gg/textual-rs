@@ -71,6 +71,9 @@ pub struct AppContext {
     /// Image encoder chosen at startup (only with the `images` feature).
     #[cfg(feature = "images")]
     pub(crate) image_picker: Option<ratatui_image::picker::Picker>,
+    /// Widgets whose border a matched `:focus` rule sets; their focused
+    /// border is drawn as styled instead of with the built-in accent.
+    pub(crate) focus_border_styled: SecondaryMap<WidgetId, bool>,
     /// Classes added at runtime (on top of [`Widget::classes`]). Use
     /// [`AppContext::add_class`] and friends rather than touching this directly.
     pub runtime_classes: RefCell<SecondaryMap<WidgetId, Vec<String>>>,
@@ -161,6 +164,7 @@ impl AppContext {
             terminal_size: (80, 24),
             #[cfg(feature = "images")]
             image_picker: None,
+            focus_border_styled: SecondaryMap::new(),
             runtime_classes: RefCell::new(SecondaryMap::new()),
             classes_changed: Cell::new(false),
             worker_tx: None,

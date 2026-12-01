@@ -98,6 +98,7 @@ pub fn unmount_widget(id: WidgetId, ctx: &mut AppContext) {
         ctx.dirty.remove(did);
         ctx.pseudo_classes.remove(did);
         ctx.runtime_classes.borrow_mut().remove(did);
+        ctx.focus_border_styled.remove(did);
     }
 
     // Clear focus if focused widget was part of the subtree

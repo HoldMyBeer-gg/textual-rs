@@ -57,6 +57,17 @@ Supported pseudo-classes:
 | `:hover` | Mouse cursor is over the widget |
 | `:disabled` | Widget is in disabled state |
 
+### Focused borders
+
+A focused widget with a border is drawn with a heavy border in the built-in accent green, unless a `:focus` rule sets its border. Then the rule wins, style and colour:
+
+```css
+Input { border: inner #5c6686; }
+Input:focus { border: inner #8fa0d8; }   /* drawn exactly like this */
+```
+
+Descendant forms count too (`Screen Input:focus`). A focused widget without a border gets a thin accent bar on its left edge.
+
 ---
 
 ## Media Queries (Breakpoints)
