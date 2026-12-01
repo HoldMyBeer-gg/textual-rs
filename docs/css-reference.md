@@ -59,6 +59,63 @@ Supported pseudo-classes:
 
 ---
 
+## Media Queries (Breakpoints)
+
+Rules inside `@media` only apply while the terminal size matches. Sizes are in cells, and a resize re-styles on the next render.
+
+```css
+#sidebar { width: 30; }
+
+@media (width < 70) {
+    #sidebar { display: none; }
+}
+
+@media (min-width: 70) and (max-width: 119) {
+    #sidebar { width: 20; }
+}
+```
+
+| Condition | Meaning |
+|-----------|---------|
+| `(width < N)`, `<=`, `>`, `>=`, `=` | compare terminal columns to N |
+| `(height < N)` etc. | compare terminal rows to N |
+| `(min-width: N)` / `(max-width: N)` | same as `width >= N` / `width <= N` |
+| `(min-height: N)` / `(max-height: N)` | same for rows |
+
+Join conditions with `and`. Nested `@media` blocks must all match. Media rules keep their normal specificity; at equal specificity the later rule wins, so put breakpoints after the base rules.
+
+### Breakpoint Classes
+
+Instead of `@media`, the app can put a size class on the active screen and you style against it:
+
+```rust
+App::new(|| Box::new(MainScreen))
+    .with_horizontal_breakpoints(&[(0, "-narrow"), (90, "-wide")])
+    .with_vertical_breakpoints(&[(0, "-short"), (20, "-tall")])
+```
+
+```css
+MainScreen.-narrow #sidebar { display: none; }
+MainScreen.-wide #sidebar { width: 40; }
+```
+
+Each entry is `(min_cells, class)`. The screen gets the class of the highest threshold the terminal reaches, and the other classes in that list are removed. Width and height lists are independent.
+
+### Runtime Classes
+
+Classes from `Widget::classes()` are fixed. To toggle classes while the app runs, use the `AppContext` methods (all take `&self`, so they work from `on_action` and event handlers):
+
+| Method | Effect |
+|--------|--------|
+| `ctx.add_class(id, "busy")` | add a class |
+| `ctx.remove_class(id, "busy")` | remove a runtime class |
+| `ctx.toggle_class(id, "busy")` | flip it; returns true if now present |
+| `ctx.has_class(id, "busy")` | check static or runtime classes |
+
+`.class` selectors match both kinds. Styles and layout update on the next render.
+
+---
+
 ## Layout Properties
 
 ### display

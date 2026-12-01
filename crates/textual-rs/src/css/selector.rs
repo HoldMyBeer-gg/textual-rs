@@ -79,10 +79,7 @@ pub fn selector_matches(sel: &Selector, id: WidgetId, ctx: &AppContext) -> bool 
             .arena
             .get(id)
             .is_some_and(|w| w.widget_type_name() == name.as_str()),
-        Selector::Class(cls) => ctx
-            .arena
-            .get(id)
-            .is_some_and(|w| w.classes().contains(&cls.as_str())),
+        Selector::Class(cls) => ctx.has_class(id, cls),
         Selector::Id(expected_id) => ctx
             .arena
             .get(id)
@@ -517,5 +514,16 @@ mod tests {
         assert_eq!(type_spec, Specificity(0, 0, 1));
         assert_eq!(class_spec, Specificity(0, 1, 0));
         assert_eq!(id_spec, Specificity(1, 0, 0));
+    }
+
+    #[test]
+    fn class_selector_matches_runtime_class() {
+        let (ctx, id) = make_single_widget_ctx(Box::new(TypeWidget("Screen")));
+        let sel = &parse_selector(".-narrow")[0];
+        assert!(!selector_matches(sel, id, &ctx));
+        ctx.add_class(id, "-narrow");
+        assert!(selector_matches(sel, id, &ctx));
+        ctx.remove_class(id, "-narrow");
+        assert!(!selector_matches(sel, id, &ctx));
     }
 }

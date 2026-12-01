@@ -1,6 +1,7 @@
 //! TCSS (Textual CSS) styling engine: parsing, cascade, theming, and rendering.
 
 pub mod cascade;
+pub mod media;
 pub mod parser;
 pub mod property;
 pub mod render_style;

@@ -232,6 +232,46 @@ Rules are applied in specificity order (lowest to highest):
 2. User stylesheets (`.with_css()` / `.with_css_file()`)
 3. Pseudo-class rules (`:focus`, `:hover`) override base rules
 
+### Responsive Layouts
+
+Two ways to react to terminal size. Use `@media` for one-off rules:
+
+```css
+#sidebar { width: 30; }
+
+@media (width < 70) {
+    #sidebar { display: none; }
+}
+```
+
+Or let the app put a size class on the screen and style against it:
+
+```rust
+let app = App::new(|| Box::new(MainScreen))
+    .with_horizontal_breakpoints(&[(0, "-narrow"), (90, "-wide")])
+    .with_css("MainScreen.-narrow #sidebar { display: none; }");
+```
+
+Both follow resizes. See the [CSS Reference](css-reference.md#media-queries-breakpoints) for the full syntax.
+
+### Runtime Classes
+
+Toggle classes from handlers with `ctx.add_class(id, "name")`, `ctx.remove_class`, `ctx.toggle_class` and `ctx.has_class`. `.name` selectors pick them up on the next render:
+
+```rust
+fn on_action(&self, action: &str, ctx: &AppContext) {
+    if action == "focus_mode" {
+        if let Some(&screen) = ctx.screen_stack.last() {
+            ctx.toggle_class(screen, "focus-mode");
+        }
+    }
+}
+```
+
+```css
+MainScreen.focus-mode #sidebar { display: none; }
+```
+
 ### Theme Variables
 
 Use `$variable` syntax to reference the active theme's color palette. Variables resolve to RGB values at cascade time.
@@ -524,6 +564,16 @@ For tests that need proper CSS styling:
 
 ```rust
 let test_app = TestApp::new_styled(80, 24, "Button { height: 3; }", || Box::new(MyScreen));
+```
+
+To test a fully configured `App` (breakpoints, theme, several stylesheets), and to simulate a terminal resize:
+
+```rust
+let app = App::new(|| Box::new(MyScreen))
+    .with_css(CSS)
+    .with_horizontal_breakpoints(&[(0, "-narrow"), (90, "-wide")]);
+let mut test_app = TestApp::from_app(100, 24, app);
+test_app.resize(60, 24); // @media and breakpoint classes follow
 ```
 
 ### Pilot -- Simulating Input

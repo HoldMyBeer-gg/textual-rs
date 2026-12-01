@@ -83,6 +83,11 @@ pub fn resolve_cascade(
 
     for (sheet_idx, stylesheet) in stylesheets.iter().enumerate() {
         for (rule_idx, rule) in stylesheet.rules.iter().enumerate() {
+            if let Some(media) = &rule.media {
+                if !media.matches(ctx.terminal_size.0, ctx.terminal_size.1) {
+                    continue;
+                }
+            }
             // Find the highest specificity matching selector for this rule
             let max_spec = rule
                 .selectors
@@ -590,5 +595,22 @@ mod tests {
         let style = resolve_cascade(id, &[stylesheet], &ctx);
         assert_eq!(style.color, TcssColor::Rgb(1, 120, 212));
         assert_eq!(style.background, TcssColor::Rgb(30, 30, 30));
+    }
+
+    #[test]
+    fn resolve_cascade_media_rule_applies_only_when_size_matches() {
+        let (stylesheet, errors) = Stylesheet::parse(
+            "Button { color: red; } @media (width < 70) { Button { color: blue; } }",
+        );
+        assert!(errors.is_empty(), "{:?}", errors);
+        let (mut ctx, id) = setup_single_widget(btn());
+
+        ctx.terminal_size = (100, 30);
+        let wide = resolve_cascade(id, std::slice::from_ref(&stylesheet), &ctx);
+        assert_eq!(wide.color, TcssColor::Rgb(255, 0, 0));
+
+        ctx.terminal_size = (60, 30);
+        let narrow = resolve_cascade(id, &[stylesheet], &ctx);
+        assert_eq!(narrow.color, TcssColor::Rgb(0, 0, 255));
     }
 }
