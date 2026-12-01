@@ -806,8 +806,6 @@ mod widget {
         /// Sixel picture, encoded from a canvas cut to whole 6-pixel bands
         /// (see [`Image::sixel_canvas`]).
         sixel: RefCell<Option<Protocol>>,
-        /// Pixel height of that Sixel frame (whole bands).
-        sixel_height: Cell<u32>,
         /// Cell size in pixels the cached encodings were made for.
         cell_used: Cell<Option<(u16, u16)>>,
         /// Every pixel fully opaque: a new Sixel frame then hides the old one.
@@ -839,6 +837,9 @@ mod widget {
             parity: bool,
             /// The grid's cells as the picture left them, row by row.
             cells: Vec<(String, ratatui::style::Style)>,
+            /// Sixel outside tmux: send the cells Konsole blanks around the
+            /// picture again after each new frame.
+            neighbours: bool,
         },
     }
 
@@ -890,7 +891,6 @@ mod widget {
                 kitty: RefCell::new(None),
                 state_area: Cell::new(None),
                 sixel: RefCell::new(None),
-                sixel_height: Cell::new(0),
                 cell_used: Cell::new(None),
             };
             image.opaque.set(is_opaque(&image.pixels.borrow()));
@@ -925,11 +925,11 @@ mod widget {
         }
 
         /// The Sixel frame's pixels: scaled to fit the whole area (so giving
-        /// up rows crops instead of narrowing), then cut to the rows allowed,
-        /// rounded down to whole 6-pixel bands. Sixel draws in bands, so a
-        /// height that isn't a multiple of 6 spills its last band into the row
-        /// below and hides it; losing at most 5 pixels at the bottom is the
-        /// lesser evil. Returns the canvas and its size in cells.
+        /// up rows at the bottom of the screen crops instead of narrowing),
+        /// then cut to the rows allowed. Returns the canvas and its size in
+        /// cells. Sixel's 6-pixel bands can spill a few pixels into the row
+        /// below; those cells are sent again after the picture (see
+        /// `mend_escape`).
         fn sixel_canvas(
             &self,
             img: DynamicImage,
@@ -942,14 +942,13 @@ mod widget {
             let (cols, fit_rows) = (fit.width.min(area.width), fit.height.min(area.height));
             let width = u32::from(cols) * fw;
             let full = u32::from(fit_rows) * fh;
-            let height = full.min(u32::from(rows) * fh) / 6 * 6;
+            let height = full.min(u32::from(rows) * fh);
             if width == 0 || height == 0 {
                 return None;
             }
             let canvas = img
                 .resize_exact(width, full, image::imageops::FilterType::Triangle)
                 .crop_imm(0, 0, width, height);
-            self.sixel_height.set(height);
             let cells = ratatui::layout::Size::new(cols, height.div_ceil(fh) as u16);
             Some((canvas, cells))
         }
@@ -1046,11 +1045,13 @@ mod widget {
                     escape,
                     parity,
                     cells,
+                    neighbours,
                 } => Some(FrameImage::Escape {
                     grid: *grid,
                     escape: escape.clone(),
                     parity: *parity,
                     cells: cells.clone(),
+                    neighbours: *neighbours,
                     pixels: self.pixels.clone(),
                 }),
                 Drawn::Cells => None,
@@ -1058,7 +1059,13 @@ mod widget {
         }
 
         /// Note what a Sixel/iTerm2 frame drew and register it for mending.
-        fn record_escape_frame(&self, ctx: &AppContext, grid: Rect, buf: &Buffer) {
+        fn record_escape_frame(
+            &self,
+            ctx: &AppContext,
+            grid: Rect,
+            buf: &Buffer,
+            neighbours: bool,
+        ) {
             let area = grid;
             let escape = buf
                 .cell((area.x, area.y))
@@ -1091,6 +1098,7 @@ mod widget {
                 escape,
                 parity,
                 cells,
+                neighbours,
             };
             if let Some(record) = self.frame_record() {
                 ctx.frame_images.borrow_mut().push(record);
@@ -1277,12 +1285,6 @@ mod widget {
                 if repeat && self.opaque.get() && !picker.tmux_detected() {
                     drop_sixel_erase(buf, area);
                 }
-                if !picker.tmux_detected() {
-                    let rows_px = u32::from(grid.height) * u32::from(font.height);
-                    if rows_px > self.sixel_height.get() {
-                        paint_band_gap(buf, grid);
-                    }
-                }
             } else {
                 self.last_sixel_area.set(None);
             }
@@ -1290,54 +1292,8 @@ mod widget {
                 picker.protocol_type(),
                 ProtocolType::Sixel | ProtocolType::Iterm2
             ) {
-                self.record_escape_frame(ctx, grid, buf);
+                self.record_escape_frame(ctx, grid, buf, is_sixel && !picker.tmux_detected());
             }
-        }
-    }
-
-    /// A Sixel frame cut to whole bands can end a few pixels above its last
-    /// row. The erase before it leaves those pixels in the terminal's default
-    /// colour (Konsole doesn't erase with the cell's background), so on frames
-    /// that erase, paint the last row with spaces in each cell's own
-    /// background first. Cursor and colours are saved and restored around it
-    /// (ESC 7 / ESC 8), and the picture is then drawn over the row's top.
-    fn paint_band_gap(buf: &mut Buffer, grid: Rect) {
-        use ratatui::style::Color;
-        use std::fmt::Write as _;
-        if grid.height == 0 {
-            return;
-        }
-        let Some(first) = buf.cell((grid.x, grid.y)) else {
-            return;
-        };
-        let symbol = first.symbol().to_string();
-        // Only frames that erase (no erase: the gap still holds what was
-        // painted last time).
-        let Some(dcs) = symbol.find("\x1bP").filter(|&i| i > 0) else {
-            return;
-        };
-        let last = grid.bottom() - 1;
-        let mut paint = String::from("\x1b7");
-        if grid.height > 1 {
-            let _ = write!(paint, "\x1b[{}B", grid.height - 1);
-        }
-        for x in grid.left()..grid.right() {
-            let bg = buf.cell((x, last)).map(|c| c.bg).unwrap_or(Color::Reset);
-            match bg {
-                Color::Rgb(r, g, b) => {
-                    let _ = write!(paint, "\x1b[48;2;{r};{g};{b}m");
-                }
-                Color::Indexed(i) => {
-                    let _ = write!(paint, "\x1b[48;5;{i}m");
-                }
-                _ => paint.push_str("\x1b[49m"),
-            }
-            paint.push(' ');
-        }
-        paint.push_str("\x1b8");
-        let patched = format!("{}{}{}", &symbol[..dcs], paint, &symbol[dcs..]);
-        if let Some(cell) = buf.cell_mut((grid.x, grid.y)) {
-            cell.set_symbol(&patched);
         }
     }
 
@@ -1370,6 +1326,7 @@ mod widget {
             escape: String,
             parity: bool,
             cells: Vec<(String, ratatui::style::Style)>,
+            neighbours: bool,
             pixels: std::rc::Rc<RefCell<RgbaImage>>,
         },
     }
@@ -1389,8 +1346,14 @@ mod widget {
                     escape,
                     parity,
                     cells,
+                    neighbours,
                     pixels,
-                } => mend_escape(buf, *grid, escape, *parity, cells, &pixels.borrow()),
+                } => {
+                    mend_escape(buf, *grid, escape, *parity, cells, &pixels.borrow());
+                    if *neighbours && *parity {
+                        resend_sixel_neighbours(buf, *grid);
+                    }
+                }
             }
         }
     }
@@ -1451,6 +1414,35 @@ mod widget {
                     cell.bg
                 };
                 cell.set_bg(nudge(bg));
+            }
+        }
+    }
+
+    /// Konsole blanks the cells a Sixel picture touches to black, plus one
+    /// column to its right, and the picture's last 6-pixel band can spill
+    /// into the row below. Those neighbour cells already hold what belongs
+    /// there; change them by one blue (or, failing that, foreground) level so
+    /// ratatui sends them again, after the picture. Called on frames where the
+    /// parity is set; the next new frame clears it, so they change again.
+    fn resend_sixel_neighbours(buf: &mut Buffer, grid: Rect) {
+        use ratatui::style::Color;
+        let nudge = |c: Color| match c {
+            Color::Rgb(r, g, b) => Some(Color::Rgb(r, g, b ^ 1)),
+            _ => None,
+        };
+        let right = (grid.top()..=grid.bottom()).map(|y| (grid.right(), y));
+        let below = (grid.left()..grid.right()).map(|x| (x, grid.bottom()));
+        for pos in right.chain(below) {
+            let Some(cell) = buf.cell_mut(pos) else {
+                continue;
+            };
+            if cell.diff_option == CellDiffOption::Skip {
+                continue; // another picture's cell
+            }
+            if let Some(bg) = nudge(cell.bg) {
+                cell.set_bg(bg);
+            } else if let Some(fg) = nudge(cell.fg) {
+                cell.set_fg(fg);
             }
         }
     }
@@ -2161,19 +2153,6 @@ mod widget_tests {
     }
 
     #[test]
-    fn sixel_never_spills_into_the_row_below() {
-        // Konsole: 11x26 px cells. A 4-row picture is 104 px; in 6 px bands
-        // that rounds up to 108 and covers the top of the next row.
-        let ctx = sixel_ctx((11, 26));
-        let area = Rect::new(0, 0, 10, 4);
-        let img = Image::from_rgba(110, 104, [200, 100, 50, 255].repeat(110 * 104));
-        let (_, h) = sixel_raster(&first_symbol(&img, &ctx, area));
-        assert_eq!(h % 6, 0, "height {h} isn't whole bands");
-        assert!(h <= 104, "height {h} spills past 4 rows of 26 px");
-        assert!(h >= 99, "height {h} lost more than 5 px");
-    }
-
-    #[test]
     fn sixel_frame_spans_whole_cells() {
         // A picture narrower than its last cell left an unpainted strip.
         // 10x26 cells; a square picture over 6x2 cells fits 52x52 px, which
@@ -2189,10 +2168,10 @@ mod widget_tests {
     /// background, with an exact-fit 110x104 picture.
     fn hour_icon() -> (AppContext, Image, Rect, Buffer) {
         let ctx = sixel_ctx((11, 26));
-        let area = Rect::new(0, 0, 10, 5);
+        let area = Rect::new(0, 0, 12, 6);
         let mut buf = Buffer::empty(area);
-        for y in 0..5 {
-            for x in 0..10 {
+        for y in 0..6 {
+            for x in 0..12 {
                 buf.cell_mut((x, y))
                     .unwrap()
                     .set_bg(ratatui::style::Color::Rgb(28, 32, 44));
@@ -2208,26 +2187,45 @@ mod widget_tests {
         img.render(&ctx, area, &mut buf);
         let (w, h) = sixel_raster(buf.cell((0, 0)).unwrap().symbol());
         assert_eq!(w, 110, "picture narrower than its 10 columns");
-        assert_eq!(h, 102);
+        assert_eq!(h, 104);
     }
 
     #[test]
-    fn band_gap_is_painted_in_the_cells_own_background() {
-        // 104 px of rows, 102 px of picture: the bottom 2 px of the last row
-        // would show the erase colour (black in Konsole). Paint that row in
-        // its own background first, inside a cursor save/restore.
+    fn sixel_fills_its_rows_fully() {
+        // No band cut: Konsole blanks the cells around a Sixel anyway, so a
+        // shorter picture only leaves a black line; the neighbours are sent
+        // again after the picture instead.
         let (ctx, img, area, mut buf) = hour_icon();
         img.render(&ctx, area, &mut buf);
-        let sym = buf.cell((0, 0)).unwrap().symbol().to_string();
-        let dcs = sym.find("\x1bP").unwrap();
-        let before = &sym[..dcs];
-        assert!(
-            before.contains("48;2;28;32;44"),
-            "gap not painted in the panel colour"
-        );
-        assert!(
-            before.contains("\x1b7") && before.contains("\x1b8"),
-            "cursor and colours not restored"
-        );
+        let (w, h) = sixel_raster(buf.cell((0, 0)).unwrap().symbol());
+        assert_eq!((w, h), (110, 104));
+    }
+
+    #[test]
+    fn cells_konsole_blanks_are_sent_again_after_a_new_frame() {
+        // Konsole blanks the cells a Sixel touches to black, plus one column
+        // to the right; the band spill reaches the row below. Those cells
+        // must differ from last frame whenever the picture is re-sent, so
+        // they're written again after it.
+        let (ctx, img, area, buf0) = hour_icon();
+        let img = img.with_max_fps(None);
+        let frame = |img: &Image| {
+            let mut buf = buf0.clone();
+            img.render(&ctx, area, &mut buf);
+            img.mend(&ctx, area, &mut buf);
+            buf
+        };
+        let a = frame(&img);
+        img.set_rgba(110, 104, [10, 20, 200, 255].repeat(110 * 104));
+        let b = frame(&img);
+        for p in [(10, 0), (10, 3), (0, 4), (9, 4), (10, 4)] {
+            assert_ne!(
+                a.cell(p).unwrap().bg,
+                b.cell(p).unwrap().bg,
+                "{p:?} not re-sent after the new frame"
+            );
+        }
+        // Cells further away are untouched.
+        assert_eq!(a.cell((11, 5)).map(|c| c.bg), b.cell((11, 5)).map(|c| c.bg));
     }
 }
