@@ -1,14 +1,14 @@
-//! Footer widget that displays active key bindings for the focused widget.
+//! Footer widget that displays the active key bindings.
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::context::AppContext;
 use super::Widget;
 
-/// A footer widget that reads the focused widget's key bindings and displays them.
+/// A footer widget that shows the key bindings that are live right now: the
+/// focused widget's, then the active screen's, filtered by `show == true`.
 ///
-/// Footer reads `ctx.focused_widget` and `ctx.arena[id].key_bindings()` during render,
-/// filtering by `show == true`. This is safe as render holds only `&AppContext` (shared borrow).
+/// Footer reads `ctx.focused_widget`, `ctx.screen_stack` and `key_bindings()` during render. This is safe as render holds only `&AppContext` (shared borrow).
 pub struct Footer;
 
 impl Widget for Footer {
@@ -24,7 +24,7 @@ impl Widget for Footer {
     where
         Self: Sized,
     {
-        "Footer { height: 1; background: $primary; color: $text; }"
+        "Footer { height: 1; flex-shrink: 0; background: $primary; color: $text; }"
     }
 
     fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
@@ -47,12 +47,30 @@ impl Widget for Footer {
         let desc_style = base_style.fg(Color::Rgb(120, 120, 140));
 
         // Collect key bindings as (key, description) pairs
+        // Same order as key dispatch: the focused widget's bindings, then the
+        // active screen's. A screen binding on a key the focused widget already
+        // binds never fires, so it isn't shown.
         let mut bindings: Vec<(String, String)> = Vec::new();
-        if let Some(focused_id) = ctx.focused_widget {
-            if let Some(widget) = ctx.arena.get(focused_id) {
-                for kb in widget.key_bindings().iter().filter(|kb| kb.show) {
-                    bindings.push((format_key_code(&kb.key), kb.description.to_string()));
-                }
+        let focused = ctx
+            .focused_widget
+            .and_then(|id| ctx.arena.get(id))
+            .map(|w| w.key_bindings())
+            .unwrap_or(&[]);
+        for kb in focused.iter().filter(|kb| kb.show) {
+            bindings.push((format_key_code(&kb.key), kb.description.to_string()));
+        }
+        let screen = ctx
+            .screen_stack
+            .last()
+            .and_then(|&id| ctx.arena.get(id))
+            .map(|w| w.key_bindings())
+            .unwrap_or(&[]);
+        for kb in screen.iter().filter(|kb| kb.show) {
+            let shadowed = focused
+                .iter()
+                .any(|f| f.key == kb.key && f.modifiers == kb.modifiers);
+            if !shadowed {
+                bindings.push((format_key_code(&kb.key), kb.description.to_string()));
             }
         }
         bindings.push(("Tab".to_string(), "Focus".to_string()));

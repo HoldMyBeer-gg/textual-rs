@@ -92,6 +92,9 @@ pub trait Widget: 'static {
     /// Called when inserted into the widget tree.
     fn on_mount(&self, _id: WidgetId) {}
 
+    /// Called right after on_mount, with the AppContext (start workers here).
+    fn on_mounted(&self, _id: WidgetId, _ctx: &AppContext) {}
+
     /// Whether this widget participates in Tab focus cycling.
     fn can_focus(&self) -> bool { false }
 
@@ -322,6 +325,12 @@ ChatLog { flex-grow: 1; }    /* Takes all remaining space */
 Sidebar { width: 20; }       /* Fixed 20-column sidebar */
 ```
 
+When there isn't enough room, widgets shrink by their `flex-shrink` (default `1`). Set `flex-shrink: 0` to keep a widget's size; `Header` and `Footer` do this by default so they never get squeezed out:
+
+```css
+StatusBar { height: 1; flex-shrink: 0; }
+```
+
 ### Sizing
 
 ```css
@@ -407,7 +416,7 @@ fn on_action(&self, action: &str, ctx: &AppContext) {
 }
 ```
 
-Bindings with `show: true` appear in the `Footer` widget and the command palette.
+Bindings with `show: true` appear in the `Footer` widget and the command palette. The Footer lists the focused widget's bindings, then the active screen's; a screen binding on a key the focused widget also binds is hidden, because the focused widget gets that key first.
 
 ### Event Bubbling
 
@@ -720,6 +729,30 @@ fn on_event(&self, event: &dyn Any, _ctx: &AppContext) -> EventPropagation {
 }
 ```
 
+To start work as soon as a widget appears (a first fetch, say), use `on_mounted`, which receives the context:
+
+```rust
+fn on_mounted(&self, id: WidgetId, ctx: &AppContext) {
+    self.my_id.set(id);
+    ctx.run_worker(id, async { fetch_forecast().await });
+}
+```
+
+Workers also run under `TestApp`. Run the test inside a `LocalSet` and call `pilot.settle().await`; finished results are delivered as messages:
+
+```rust
+#[tokio::test]
+async fn loads_on_mount() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let mut app = TestApp::new_styled(80, 24, CSS, || Box::new(MyScreen));
+            app.pilot().settle().await;
+            // assert on app.buffer()
+        })
+        .await;
+}
+```
+
 ### Worker with Progress
 
 Stream incremental updates during long-running tasks:
@@ -844,7 +877,7 @@ textual-rs ships with 22+ ready-to-use widgets:
 | Widget | Description |
 |--------|-------------|
 | `Header` | Application header bar with title and optional subtitle |
-| `Footer` | Shows key bindings from focused widget |
+| `Footer` | Shows key bindings from the focused widget and the active screen |
 | `Tabs` / `TabbedContent` | Tab bar with switchable panes |
 | `Collapsible` | Expandable/collapsible content section |
 

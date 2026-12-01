@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
+Fixes from building a weather app on 0.4.0. Minor bump because `ComputedStyle` gained a public field.
+
+### Added
+- `Widget::on_mounted(id, ctx)`: called right after `on_mount`, with the `AppContext`, so a widget can start a worker or read state when it appears
+- `flex-shrink` CSS property (default `1`); `ComputedStyle::flex_shrink`
+
+### Fixed
+- `Footer` shows the active screen's key bindings, not only the focused widget's; a screen binding on a key the focused widget also binds is hidden
+- `ctx.run_worker` no longer panics under `TestApp`; `Pilot::settle` delivers worker results as messages
+- `App::run` creates the worker channel before mounting the root screen, so workers can start at mount
+- `Header` and `Footer` default to `flex-shrink: 0` and keep their row in short terminals
+
 ## [0.4.0] - 2026-12-01
 
 Minor bump because a few public CSS types changed shape (see Changed).

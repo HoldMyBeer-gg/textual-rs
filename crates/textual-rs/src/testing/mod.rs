@@ -52,6 +52,7 @@ impl TestApp {
         let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
 
         // Mount root screen and render initial frame
+        app.init_worker_channel();
         app.mount_root_screen();
         app.render_to_terminal(&mut terminal)
             .expect("failed initial render");
@@ -73,6 +74,7 @@ impl TestApp {
         app.set_event_tx(tx.clone());
         let backend = TestBackend::new(cols, rows);
         let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
+        app.init_worker_channel();
         app.mount_root_screen();
         app.render_to_terminal(&mut terminal)
             .expect("failed initial render");
@@ -108,6 +110,7 @@ impl TestApp {
         app.set_event_tx(tx.clone());
         let backend = TestBackend::new(cols, rows);
         let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
+        app.init_worker_channel();
         app.mount_root_screen();
         app.render_to_terminal(&mut terminal)
             .expect("failed initial render");

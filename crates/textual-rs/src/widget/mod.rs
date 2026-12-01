@@ -102,6 +102,14 @@ pub trait Widget: 'static {
     /// Use this to store `own_id` for later use in `on_action` or `post_message`.
     fn on_mount(&self, _id: WidgetId) {}
 
+    /// Called right after [`Widget::on_mount`], with the [`AppContext`].
+    ///
+    /// Use this for setup that needs the context: starting a first fetch with
+    /// `ctx.run_worker`, reading `ctx.terminal_size`, or adding runtime classes.
+    /// The worker channel is ready by the time this runs, in `App::run` and
+    /// under `TestApp`.
+    fn on_mounted(&self, _id: WidgetId, _ctx: &AppContext) {}
+
     /// Called when this widget is removed from the widget tree.
     ///
     /// Use this to clear stored `own_id` and release resources.

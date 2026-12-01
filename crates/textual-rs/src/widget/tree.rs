@@ -56,6 +56,8 @@ pub fn mount_widget(
 
     // Call on_mount (takes &self, no borrow conflict)
     ctx.arena[id].on_mount(id);
+    let shared: &AppContext = ctx;
+    shared.arena[id].on_mounted(id, shared);
 
     id
 }

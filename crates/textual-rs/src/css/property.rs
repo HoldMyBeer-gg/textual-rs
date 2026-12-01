@@ -354,7 +354,7 @@ fn parse_property_value<'i>(
             };
             Ok(Some(TcssValue::Visibility(v)))
         }
-        "opacity" | "flex-grow" => {
+        "opacity" | "flex-grow" | "flex-shrink" => {
             let v = input.expect_number().map_err(|e| {
                 location.new_custom_error(PropertyParseError::InvalidValue(format!("{:?}", e)))
             })?;

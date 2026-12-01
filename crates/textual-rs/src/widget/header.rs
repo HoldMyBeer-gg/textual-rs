@@ -45,7 +45,7 @@ impl Widget for Header {
     where
         Self: Sized,
     {
-        "Header { height: 1; background: $primary; color: $text; }"
+        "Header { height: 1; flex-shrink: 0; background: $primary; color: $text; }"
     }
 
     fn render(&self, _ctx: &AppContext, area: Rect, buf: &mut Buffer) {
