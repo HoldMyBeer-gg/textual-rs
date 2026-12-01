@@ -250,12 +250,18 @@ impl App {
         use crate::image::ImageProtocol;
         use ratatui_image::picker::{Picker, ProtocolType};
         let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
-        let detected = match picker.protocol_type() {
+        let mut detected = match picker.protocol_type() {
             ProtocolType::Halfblocks => ImageProtocol::Halfblocks,
             ProtocolType::Sixel => ImageProtocol::Sixel,
             ProtocolType::Kitty => ImageProtocol::Kitty,
             ProtocolType::Iterm2 => ImageProtocol::Iterm2,
         };
+        // ratatui-image trusts KONSOLE_VERSION / WEZTERM_EXECUTABLE, which go
+        // stale in tmux. If the attached terminal is really Kitty, use Kitty.
+        let (term, client) = crate::image::attached_terminal_names();
+        if crate::image::attached_terminal_is_kitty(term.as_deref(), client.as_deref()) {
+            detected = ImageProtocol::Kitty;
+        }
         let font = picker.font_size();
         self.ctx.image_picker = Some(picker);
         self.set_image_protocol(detected, (font.width, font.height));

@@ -61,6 +61,37 @@ pub fn resolve_protocol(
     env_override.or(app_choice).unwrap_or(detected)
 }
 
+/// Whether the terminal attached right now is Kitty, judged from `TERM` and,
+/// inside tmux, the attached client's terminal name.
+///
+/// This matters because terminal env vars go stale in tmux: a session started
+/// from Konsole keeps `KONSOLE_VERSION` after you reattach from Kitty, and
+/// ratatui-image then refuses Kitty graphics in a real Kitty window.
+pub fn attached_terminal_is_kitty(term: Option<&str>, tmux_client_term: Option<&str>) -> bool {
+    // Inside tmux the attached client decides; TERM is tmux's own there.
+    match tmux_client_term {
+        Some(client) => client.contains("kitty"),
+        None => term.is_some_and(|t| t.contains("kitty")),
+    }
+}
+
+/// `TERM`, and the attached client's terminal name when inside tmux.
+#[cfg(feature = "images")]
+pub(crate) fn attached_terminal_names() -> (Option<String>, Option<String>) {
+    let term = std::env::var("TERM").ok();
+    let client = std::env::var_os("TMUX").and_then(|_| {
+        let out = std::process::Command::new("tmux")
+            .args(["display-message", "-p", "#{client_termname}"])
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    });
+    (term, client)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +112,30 @@ mod tests {
         );
         assert_eq!(ImageProtocol::parse("png"), None);
         assert_eq!(ImageProtocol::parse(""), None);
+    }
+
+    #[test]
+    fn kitty_is_recognised_from_term_or_tmux_client() {
+        // Plain Kitty window.
+        assert!(attached_terminal_is_kitty(Some("xterm-kitty"), None));
+        // tmux started from Konsole, now attached from Kitty: TERM is tmux's,
+        // the client says kitty. KONSOLE_VERSION may still be set; it's stale.
+        assert!(attached_terminal_is_kitty(
+            Some("tmux-256color"),
+            Some("xterm-kitty")
+        ));
+        // tmux attached from Konsole.
+        assert!(!attached_terminal_is_kitty(
+            Some("tmux-256color"),
+            Some("xterm-256color")
+        ));
+        assert!(!attached_terminal_is_kitty(Some("xterm-256color"), None));
+        assert!(!attached_terminal_is_kitty(None, None));
+        // The tmux client wins over TERM when both are known.
+        assert!(!attached_terminal_is_kitty(
+            Some("xterm-kitty"),
+            Some("xterm-256color")
+        ));
     }
 
     #[test]
