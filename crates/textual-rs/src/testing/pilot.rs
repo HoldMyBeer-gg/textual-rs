@@ -116,8 +116,11 @@ impl<'a> Pilot<'a> {
     /// infinite loops. A final render is performed to capture the settled state.
     pub async fn settle(&mut self) {
         for _ in 0..100 {
-            // Yield so reactive effects (spawn_local tasks) can run.
-            tokio::task::yield_now().await;
+            // Let the app's own tasks (workers, timers, reactive effects) run.
+            self.test_app
+                .local
+                .run_until(tokio::task::yield_now())
+                .await;
 
             // Deliver finished worker results as messages.
             let mut had_events = self.test_app.app.drain_worker_results();
@@ -141,6 +144,7 @@ impl<'a> Pilot<'a> {
         }
 
         // Final render to capture the settled state.
+        let _entered = self.test_app.local.enter();
         self.test_app
             .app
             .render_to_terminal(&mut self.test_app.terminal)

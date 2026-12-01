@@ -747,20 +747,18 @@ fn on_mounted(&self, id: WidgetId, ctx: &AppContext) {
 }
 ```
 
-Workers also run under `TestApp`. Run the test inside a `LocalSet` and call `pilot.settle().await`; finished results are delivered as messages:
+Workers also run under `TestApp`, which carries its own tokio `LocalSet`, so a plain `#[tokio::test]` is enough. Call `pilot.settle().await` (or `settle_until` for work that finishes off the event loop); finished results are delivered as messages:
 
 ```rust
 #[tokio::test]
 async fn loads_on_mount() {
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            let mut app = TestApp::new_styled(80, 24, CSS, || Box::new(MyScreen));
-            app.pilot().settle().await;
-            // assert on app.buffer()
-        })
-        .await;
+    let mut app = TestApp::new_styled(80, 24, CSS, || Box::new(MyScreen));
+    app.pilot().settle().await;
+    // assert on app.buffer()
 }
 ```
+
+A synchronous `#[test]` can build a `TestApp` whose widgets start workers or timers at mount too; they just don't run until something settles.
 
 ### Timers
 
@@ -785,7 +783,7 @@ fn on_event(&self, event: &dyn Any, ctx: &AppContext) -> EventPropagation {
 }
 ```
 
-`TimerHandle::cancel()` stops a timer early. Missed ticks (after a slow frame) are skipped, not delivered in a burst. Under `TestApp`, run the test in a `LocalSet` and wait with `pilot.settle_until(...)`.
+`TimerHandle::cancel()` stops a timer early. Missed ticks (after a slow frame) are skipped, not delivered in a burst. Under `TestApp`, wait for ticks with `pilot.settle_until(...)`.
 
 ### Worker with Progress
 
