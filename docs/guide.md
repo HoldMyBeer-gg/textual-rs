@@ -275,6 +275,14 @@ fn on_action(&self, action: &str, ctx: &AppContext) {
 MainScreen.focus-mode #sidebar { display: none; }
 ```
 
+### Drop Shadows
+
+`shadow: <color>` gives a widget a drop shadow that falls two columns right and one row down, darkening whatever is behind it. It reads best on mid or light backgrounds:
+
+```css
+Dialog { background: $surface; border: round $accent; shadow: #000000; }
+```
+
 ### Theme Variables
 
 Use `$variable` syntax to reference the active theme's color palette. Variables resolve to RGB values at cascade time.

@@ -46,6 +46,7 @@ A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io)
 - **Runtime theme switching** -- Ctrl+T to cycle themes
 - **8 border styles** -- ascii, blank, double, heavy, inner, outer, round, tall (McGugan Box)
 - **Box model** -- padding, margin, min/max width/height, flex grow
+- **Drop shadows** -- `shadow: #000000` on dialogs and panels
 - **Pseudo-classes** -- `:focus`, `:hover` with automatic visual feedback
 - **Responsive breakpoints** -- `@media (width < 70) { ... }` and size classes like `.-narrow` / `.-wide` on the screen
 - **Runtime classes** -- `ctx.add_class` / `remove_class` / `toggle_class` from any handler

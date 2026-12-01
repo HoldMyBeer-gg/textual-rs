@@ -306,6 +306,18 @@ Accepts any color value (hex, rgb, theme variable).
 
 ## Visual Properties
 
+### shadow
+
+A drop shadow: the cells two columns to the right of the widget (from its second row down) and the row below it (shifted two columns right) are blended 60% toward the shadow colour, text and background both. Default: `none`.
+
+```css
+Dialog { shadow: #000000; }
+Dialog { shadow: $background-darken-3; }
+Panel  { shadow: none; }
+```
+
+The shadow is drawn right after the widget, over what was drawn before it, so it looks best on widgets drawn last: dialogs, modals and floating panels. It needs something to darken: over a near-black background (most dark themes) a dark shadow is barely visible.
+
 ### color
 
 Foreground text color.
