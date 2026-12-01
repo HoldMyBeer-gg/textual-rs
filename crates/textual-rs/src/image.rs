@@ -570,7 +570,7 @@ mod widget {
     use std::cell::{Cell, RefCell};
 
     use image::{DynamicImage, RgbaImage};
-    use ratatui::buffer::Buffer;
+    use ratatui::buffer::{Buffer, CellDiffOption};
     use ratatui::layout::Rect;
     use ratatui::widgets::StatefulWidget;
     use ratatui::widgets::Widget as _;
@@ -627,6 +627,9 @@ mod widget {
         last_sixel_area: Cell<Option<Rect>>,
         /// What the last render drew, for [`Image::mend`].
         drawn: RefCell<Drawn>,
+        /// Hash of the last Sixel/iTerm2 escape sent, and the parity that
+        /// flips when it changes.
+        last_escape: Cell<(u64, bool)>,
     }
 
     /// What the last render put in the buffer.
@@ -638,8 +641,14 @@ mod widget {
         /// Kitty placeholders over `grid`, with the first cell's prefix (the
         /// transmit, when this frame sent one) kept for relocation.
         Kitty { grid: Rect, prefix: String },
-        /// Sixel or iTerm2: one escape in the first cell, the rest Skip.
-        Escape,
+        /// Sixel or iTerm2: one escape in the first cell of `grid`, the rest
+        /// Skip. `parity` flips whenever the escape changes, so text cells can
+        /// be made to differ and be sent again after the new picture.
+        Escape {
+            grid: Rect,
+            escape: String,
+            parity: bool,
+        },
     }
 
     fn is_opaque(img: &RgbaImage) -> bool {
@@ -678,6 +687,7 @@ mod widget {
                 opaque: Cell::new(false),
                 last_sixel_area: Cell::new(None),
                 drawn: RefCell::new(Drawn::Cells),
+                last_escape: Cell::new((0, false)),
                 pixels: std::rc::Rc::new(RefCell::new(to_rgba(width, height, rgba))),
                 state: RefCell::new(None),
                 covered_state: RefCell::new(None),
@@ -802,13 +812,66 @@ mod widget {
         /// What this frame drew, if it needs mending after text.
         fn frame_record(&self) -> Option<FrameImage> {
             match &*self.drawn.borrow() {
-                Drawn::Kitty { grid, prefix } => Some(FrameImage {
+                Drawn::Kitty { grid, prefix } => Some(FrameImage::Kitty {
                     grid: *grid,
                     prefix: prefix.clone(),
                     kitty_id: self.kitty_id,
                     pixels: self.pixels.clone(),
                 }),
-                _ => None,
+                Drawn::Escape {
+                    grid,
+                    escape,
+                    parity,
+                } => Some(FrameImage::Escape {
+                    grid: *grid,
+                    escape: escape.clone(),
+                    parity: *parity,
+                    pixels: self.pixels.clone(),
+                }),
+                Drawn::Cells => None,
+            }
+        }
+
+        /// Note what a Sixel/iTerm2 frame drew and register it for mending.
+        fn record_escape_frame(
+            &self,
+            ctx: &AppContext,
+            area: Rect,
+            buf: &Buffer,
+            proto: Option<&StatefulProtocol>,
+        ) {
+            let Some(proto) = proto else {
+                return;
+            };
+            let size = proto.size_for(Resize::Scale(None), area.as_size());
+            let grid = Rect::new(
+                area.x,
+                area.y,
+                size.width.min(area.width),
+                size.height.min(area.height),
+            );
+            let escape = buf
+                .cell((area.x, area.y))
+                .map(|c| c.symbol().to_string())
+                .unwrap_or_default();
+            let hash = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                escape.hash(&mut h);
+                h.finish()
+            };
+            let (last, mut parity) = self.last_escape.get();
+            if hash != last {
+                parity = !parity;
+            }
+            self.last_escape.set((hash, parity));
+            *self.drawn.borrow_mut() = Drawn::Escape {
+                grid,
+                escape,
+                parity,
+            };
+            if let Some(record) = self.frame_record() {
+                ctx.frame_images.borrow_mut().push(record);
             }
         }
 
@@ -963,7 +1026,7 @@ mod widget {
                 picker.protocol_type(),
                 ProtocolType::Sixel | ProtocolType::Iterm2
             ) {
-                *self.drawn.borrow_mut() = Drawn::Escape;
+                // Recorded below, once the frame's final escape is known.
             }
             if is_sixel {
                 // ratatui-image erases the cells before every Sixel frame, and
@@ -977,6 +1040,12 @@ mod widget {
                 }
             } else {
                 self.last_sixel_area.set(None);
+            }
+            if matches!(
+                picker.protocol_type(),
+                ProtocolType::Sixel | ProtocolType::Iterm2
+            ) {
+                self.record_escape_frame(ctx, area, buf, state.as_ref());
             }
         }
     }
@@ -998,22 +1067,97 @@ mod widget {
     /// A Kitty picture drawn this frame, kept so text drawn over it can be
     /// repaired after the whole frame (see [`Image::mend`]).
     #[derive(Clone)]
-    pub(crate) struct FrameImage {
-        grid: Rect,
-        prefix: String,
-        kitty_id: u32,
-        pixels: std::rc::Rc<RefCell<RgbaImage>>,
+    pub(crate) enum FrameImage {
+        Kitty {
+            grid: Rect,
+            prefix: String,
+            kitty_id: u32,
+            pixels: std::rc::Rc<RefCell<RgbaImage>>,
+        },
+        Escape {
+            grid: Rect,
+            escape: String,
+            parity: bool,
+            pixels: std::rc::Rc<RefCell<RgbaImage>>,
+        },
     }
 
     impl FrameImage {
-        /// Fill text cells with the colour under them, restart the
-        /// placeholder run after each break, and move the transmit if text
-        /// covered it. Safe to apply more than once.
+        /// Repair text drawn over this picture. Safe to apply more than once.
         pub(crate) fn apply(&self, buf: &mut Buffer) {
+            match self {
+                FrameImage::Kitty {
+                    grid,
+                    prefix,
+                    kitty_id,
+                    pixels,
+                } => mend_kitty(buf, *grid, prefix, *kitty_id, &pixels.borrow()),
+                FrameImage::Escape {
+                    grid,
+                    escape,
+                    parity,
+                    pixels,
+                } => mend_escape(buf, *grid, escape, *parity, &pixels.borrow()),
+            }
+        }
+    }
+
+    /// Sixel/iTerm2: cells under the picture are Skip, so text written there
+    /// never reaches the terminal, and each new picture frame paints over
+    /// text. Send text cells (after the picture: cells go out top-left
+    /// first), give them a backdrop, nudge them when the picture changed so
+    /// they're sent again, and keep the escape if text took its cell.
+    fn mend_escape(buf: &mut Buffer, grid: Rect, escape: &str, parity: bool, pixels: &RgbaImage) {
+        use ratatui::style::Color;
+        let nudge = |c: Color| match c {
+            Color::Rgb(r, g, b) if parity => Color::Rgb(r, g, b ^ 1),
+            other => other,
+        };
+        let grid = grid.intersection(buf.area);
+        for y in grid.top()..grid.bottom() {
+            for x in grid.left()..grid.right() {
+                let backdrop = average_colour(pixels, grid, x - grid.x, y - grid.y);
+                let Some(cell) = buf.cell_mut((x, y)) else {
+                    continue;
+                };
+                if (x, y) == (grid.x, grid.y) {
+                    if escape.is_empty() || cell.symbol().contains(escape) {
+                        continue;
+                    }
+                    // Text took the escape's cell: draw the picture from here
+                    // with the cursor saved, then the text in its place.
+                    let text = cell.symbol().to_string();
+                    cell.set_symbol(&format!("\x1b7{escape}\x1b8{text}"));
+                } else {
+                    let is_text = cell.diff_option == CellDiffOption::Skip
+                        && (cell.symbol() != " "
+                            || cell.bg != Color::Reset
+                            || cell.fg != Color::Reset
+                            || !cell.modifier.is_empty());
+                    if !is_text {
+                        continue;
+                    }
+                    cell.set_diff_option(CellDiffOption::None);
+                }
+                let bg = if cell.bg == Color::Reset {
+                    backdrop
+                } else {
+                    cell.bg
+                };
+                cell.set_bg(nudge(bg));
+            }
+        }
+    }
+
+    /// Kitty: fill text cells with the colour under them, restart the
+    /// placeholder run after each break, and move the transmit if text
+    /// covered it.
+    fn mend_kitty(buf: &mut Buffer, grid0: Rect, prefix: &str, kitty_id: u32, pixels: &RgbaImage) {
+        {
             let ph = super::KITTY_PLACEHOLDER;
             let marks = &super::KITTY_DIACRITICS;
-            let grid = self.grid.intersection(buf.area);
-            let [id_extra, r, g, b] = self.kitty_id.to_be_bytes();
+            let grid = grid0.intersection(buf.area);
+            let [id_extra, r, g, b] = kitty_id.to_be_bytes();
             let id_fg = ratatui::style::Color::Rgb(r, g, b);
             // The transmit must reach the terminal once per frame it was
             // made: if text took its cell and no other cell carries it yet,
@@ -1022,30 +1166,23 @@ mod widget {
                 (grid.top()..grid.bottom()).any(|y| {
                     (grid.left()..grid.right()).any(|x| {
                         buf.cell((x, y)).is_some_and(|c| {
-                            c.symbol().starts_with(self.prefix.as_str()) && c.symbol().contains(ph)
+                            c.symbol().starts_with(prefix) && c.symbol().contains(ph)
                         })
                     })
                 })
             };
-            let mut transmit =
-                (!self.prefix.is_empty() && !carried(buf)).then(|| self.prefix.clone());
-            let pixels = self.pixels.borrow();
+            let mut transmit = (!prefix.is_empty() && !carried(buf)).then(|| prefix.to_string());
             for y in grid.top()..grid.bottom() {
-                let row = usize::from(y - self.grid.y);
+                let row = usize::from(y - grid0.y);
                 let mut in_run = false;
                 for x in grid.left()..grid.right() {
-                    let col = usize::from(x - self.grid.x);
+                    let col = usize::from(x - grid0.x);
                     let Some(cell) = buf.cell_mut((x, y)) else {
                         continue;
                     };
                     if !cell.symbol().contains(ph) {
                         if cell.bg == ratatui::style::Color::Reset {
-                            cell.set_bg(average_colour(
-                                &pixels,
-                                self.grid,
-                                x - self.grid.x,
-                                y - self.grid.y,
-                            ));
+                            cell.set_bg(average_colour(pixels, grid0, x - grid0.x, y - grid0.y));
                         }
                         in_run = false;
                         continue;
@@ -1556,5 +1693,92 @@ mod widget_tests {
             .map(|p| buf.cell(p).unwrap().symbol().matches("a=T").count())
             .sum();
         assert_eq!(transmits, 1);
+    }
+
+    /// Escape-protocol picture over 6x2 cells, plus its frame record.
+    fn escape_frame(
+        img: &Image,
+        ctx: &AppContext,
+        area: Rect,
+        text: &[(u16, u16, &str)],
+    ) -> Buffer {
+        let mut buf = Buffer::empty(area);
+        img.render(ctx, area, &mut buf);
+        for &(x, y, t) in text {
+            buf.set_string(x, y, t, ratatui::style::Style::default());
+        }
+        img.mend(ctx, area, &mut buf);
+        buf
+    }
+
+    fn escape_ctx(protocol: ProtocolType) -> AppContext {
+        let mut ctx = ctx_with(protocol);
+        ctx.terminal_caps.image_protocol = match protocol {
+            ProtocolType::Iterm2 => crate::image::ImageProtocol::Iterm2,
+            _ => crate::image::ImageProtocol::Sixel,
+        };
+        ctx.terminal_size = (80, 24);
+        ctx
+    }
+
+    #[test]
+    fn text_over_sixel_reaches_the_terminal() {
+        for protocol in [ProtocolType::Sixel, ProtocolType::Iterm2] {
+            let ctx = escape_ctx(protocol);
+            let (_, img, area) = kitty_scene();
+            let buf = escape_frame(&img, &ctx, area, &[(2, 1, "hi")]);
+            let cell = buf.cell((2, 1)).unwrap();
+            assert_eq!(cell.symbol(), "h");
+            assert_ne!(
+                cell.diff_option,
+                CellDiffOption::Skip,
+                "{protocol:?}: text cell still Skip"
+            );
+            assert!(
+                matches!(cell.bg, ratatui::style::Color::Rgb(..)),
+                "{protocol:?}: no backdrop"
+            );
+            // Cells without text stay part of the picture.
+            assert_eq!(buf.cell((5, 1)).unwrap().diff_option, CellDiffOption::Skip);
+        }
+    }
+
+    #[test]
+    fn new_sixel_frame_resends_unchanged_text() {
+        // Each new Sixel frame paints over the text, so the text cells must
+        // differ from last frame's to be sent again (after the picture).
+        let ctx = escape_ctx(ProtocolType::Sixel);
+        let (_, img, area) = kitty_scene();
+        // Frame 1 erases first, frame 2 doesn't (opaque, same cells): the
+        // escape changes, so compare the still frames 2 and 3.
+        escape_frame(&img, &ctx, area, &[(2, 1, "h")]);
+        let a = escape_frame(&img, &ctx, area, &[(2, 1, "h")]);
+        let same = escape_frame(&img, &ctx, area, &[(2, 1, "h")]);
+        assert_eq!(
+            a.cell((2, 1)).unwrap(),
+            same.cell((2, 1)).unwrap(),
+            "still picture: nothing to resend"
+        );
+        img.set_rgba(6, 4, [9, 9, 9, 255].repeat(24));
+        let b = escape_frame(&img, &ctx, area, &[(2, 1, "h")]);
+        assert_ne!(
+            same.cell((2, 1)).unwrap().bg,
+            b.cell((2, 1)).unwrap().bg,
+            "new picture frame, text cell unchanged: it would be painted over"
+        );
+    }
+
+    #[test]
+    fn text_on_the_first_cell_keeps_the_picture_escape() {
+        let ctx = escape_ctx(ProtocolType::Sixel);
+        let (_, img, area) = kitty_scene();
+        let buf = escape_frame(&img, &ctx, area, &[(0, 0, "N")]);
+        let sym = buf.cell((0, 0)).unwrap().symbol().to_string();
+        assert!(sym.contains("\x1bP"), "Sixel escape lost");
+        assert!(
+            sym.starts_with("\x1b7") && sym.ends_with("\x1b8N"),
+            "cursor not restored for the text: {:?}",
+            &sym[sym.len().saturating_sub(10)..]
+        );
     }
 }
