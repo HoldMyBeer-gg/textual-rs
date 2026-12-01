@@ -8,6 +8,11 @@ on:
   pull_request:
     branches: [main, master]
 
+# A newer push to the same PR cancels its older run. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -18,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # GitHub's macOS runners often sit queued long enough to be cancelled,
+        # so macOS runs only after merges to main, not on every PR.
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
