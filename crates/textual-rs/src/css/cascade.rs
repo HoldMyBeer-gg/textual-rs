@@ -1,7 +1,7 @@
 //! CSS cascade resolution: applies stylesheets in specificity order to compute final widget styles.
 
 use crate::css::parser::{parse_stylesheet, Rule};
-use crate::css::selector::{selector_matches, Specificity};
+use crate::css::selector::{selector_matches, subject_has_focus, Specificity};
 use crate::css::theme::Theme;
 use crate::css::types::{ComputedStyle, Declaration, TcssValue};
 use crate::widget::context::AppContext;
@@ -77,6 +77,18 @@ pub fn resolve_cascade(
     stylesheets: &[Stylesheet],
     ctx: &AppContext,
 ) -> ComputedStyle {
+    resolve_cascade_tracking_focus(widget_id, stylesheets, ctx).0
+}
+
+/// [`resolve_cascade`], also reporting whether a matched `:focus` rule set
+/// the widget's border. Its focused border is then drawn as the stylesheet
+/// says, instead of the built-in focus accent.
+pub(crate) fn resolve_cascade_tracking_focus(
+    widget_id: WidgetId,
+    stylesheets: &[Stylesheet],
+    ctx: &AppContext,
+) -> (ComputedStyle, bool) {
+    let mut focus_border = false;
     // Collect matching rules with their sort keys
     // Sort key: (specificity, source_order) — lower values applied first (overridden by higher)
     let mut matched: Vec<(Specificity, usize, &Vec<Declaration>)> = Vec::new();
@@ -89,12 +101,18 @@ pub fn resolve_cascade(
                 }
             }
             // Find the highest specificity matching selector for this rule
-            let max_spec = rule
+            let matching: Vec<_> = rule
                 .selectors
                 .iter()
                 .filter(|sel| selector_matches(sel, widget_id, ctx))
-                .map(|sel| sel.specificity())
-                .max();
+                .collect();
+            let max_spec = matching.iter().map(|sel| sel.specificity()).max();
+
+            if matching.iter().any(|sel| subject_has_focus(sel))
+                && rule.declarations.iter().any(|d| d.property == "border")
+            {
+                focus_border = true;
+            }
 
             if let Some(spec) = max_spec {
                 let source_order = sheet_idx * 100_000 + rule_idx;
@@ -119,7 +137,7 @@ pub fn resolve_cascade(
         style.apply_declarations(&resolved);
     }
 
-    style
+    (style, focus_border)
 }
 
 /// Walk the widget subtree rooted at `screen_id` in DFS order and compute styles for all widgets.
@@ -144,8 +162,9 @@ pub fn apply_cascade_to_tree(
 
     // Compute and store styles
     for id in order {
-        let computed = resolve_cascade(id, stylesheets, ctx);
+        let (computed, focus_border) = resolve_cascade_tracking_focus(id, stylesheets, ctx);
         ctx.computed_styles.insert(id, computed);
+        ctx.focus_border_styled.insert(id, focus_border);
     }
 }
 

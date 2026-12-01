@@ -71,6 +71,19 @@ fn ancestors(id: WidgetId, ctx: &AppContext) -> impl Iterator<Item = WidgetId> +
     })
 }
 
+/// Whether the widget a selector picks out (its last compound part) must be
+/// focused: `Input:focus`, `Screen Input:focus`, `*:focus`.
+pub fn subject_has_focus(sel: &Selector) -> bool {
+    match sel {
+        Selector::PseudoClass(pc) => *pc == crate::css::types::PseudoClass::Focus,
+        Selector::Compound(parts) => parts.iter().any(subject_has_focus),
+        Selector::Descendant(_, subject) | Selector::Child(_, subject) => {
+            subject_has_focus(subject)
+        }
+        _ => false,
+    }
+}
+
 /// Test if a selector matches a specific widget in the given context.
 pub fn selector_matches(sel: &Selector, id: WidgetId, ctx: &AppContext) -> bool {
     match sel {
@@ -525,5 +538,18 @@ mod tests {
         assert!(selector_matches(sel, id, &ctx));
         ctx.remove_class(id, "-narrow");
         assert!(!selector_matches(sel, id, &ctx));
+    }
+
+    #[test]
+    fn subject_has_focus_looks_at_the_picked_widget_only() {
+        let first = |src: &str| parse_selector(src).remove(0);
+        assert!(subject_has_focus(&first("Input:focus")));
+        assert!(subject_has_focus(&first("*:focus")));
+        assert!(subject_has_focus(&first("Screen Input:focus")));
+        assert!(subject_has_focus(&first("Screen > Input:focus")));
+        assert!(!subject_has_focus(&first("Input")));
+        assert!(!subject_has_focus(&first("Input:hover")));
+        // A focused ancestor doesn't make the subject's rule a focus rule.
+        assert!(!subject_has_focus(&first("Screen:focus Input")));
     }
 }

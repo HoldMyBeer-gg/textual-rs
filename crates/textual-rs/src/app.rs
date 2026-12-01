@@ -1656,6 +1656,12 @@ fn render_widget_tree(
                         let mut override_cs = cs.clone();
                         override_cs.color = TcssColor::Rgb(r, g, b);
                         paint_chrome_with_caps(&override_cs, rect, frame.buffer_mut(), has_unicode)
+                    } else if is_focused
+                        && cs.border != TcssBorder::None
+                        && ctx.focus_border_styled.get(id).copied().unwrap_or(false)
+                    {
+                        // A :focus rule set this border: draw it as styled.
+                        paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)
                     } else if is_focused && cs.border != TcssBorder::None {
                         // Focused widget WITH border — upgrade border color to accent
                         let mut focused_cs = cs.clone();
