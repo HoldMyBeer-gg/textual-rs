@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-01
+
+### Fixed
+- Pictures follow a font change: the cell size is re-read from the window-size ioctl on every resize, and each `Image` re-encodes when the cell size it was laid out for changes. Before, pictures stayed sized for the old cells and could overrun their widget until restart
+
+### Added
+- `App::set_cell_pixel_size` and `TestApp::set_cell_pixel_size`
+
 ## [0.6.1] - 2026-12-01
 
 ### Fixed

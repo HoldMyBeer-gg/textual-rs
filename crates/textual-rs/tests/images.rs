@@ -261,3 +261,21 @@ fn toast_over_kitty_picture_leaves_no_broken_placeholder_rows() {
     // while the toast is up the picture is half blocks, no placeholders.
     assert_eq!(placeholders(&app), 0, "placeholders left under the toast");
 }
+
+#[test]
+fn cell_size_change_reaches_context_and_picker() {
+    let _env = env_lock();
+    let mut app = app_with(Some(ImageProtocol::Kitty));
+    let before = app.ctx().cell_pixel_size().unwrap();
+    // As after a font change: the window-size ioctl reports new pixels per cell.
+    app.set_cell_pixel_size((before.0 + 3, before.1 + 6));
+    assert_eq!(
+        app.ctx().cell_pixel_size(),
+        Some((before.0 + 3, before.1 + 6))
+    );
+    assert_eq!(
+        app.ctx().image_protocol(),
+        ImageProtocol::Kitty,
+        "protocol kept"
+    );
+}

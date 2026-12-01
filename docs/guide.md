@@ -846,7 +846,7 @@ let image = Image::from_rgba(width, height, pixels);
 Image { width: 40; height: 12; }
 ```
 
-The picture is scaled to fill the widget's area, keeping its aspect ratio. For a crisp picture, size the pixel buffer from the cell size: an area of `w x h` cells holds `w * cw` by `h * ch` pixels, where `(cw, ch) = ctx.cell_pixel_size()`. `ctx.image_protocol()` says which protocol is in use.
+The picture is scaled to fill the widget's area, keeping its aspect ratio. When the user changes the font size, the cell size is re-read on the resize that follows and pictures re-encode for the new cells; if your app builds pixel buffers from `ctx.cell_pixel_size()`, rebuild them when it changes. For a crisp picture, size the pixel buffer from the cell size: an area of `w x h` cells holds `w * cw` by `h * ch` pixels, where `(cw, ch) = ctx.cell_pixel_size()`. `ctx.image_protocol()` says which protocol is in use.
 
 ### Choosing the protocol
 
