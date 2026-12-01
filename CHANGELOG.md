@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-01
+
+### Fixed
+- Sixel pictures in Konsole no longer hide the cells around them. Konsole blanks every cell a Sixel touches to black, plus one column to the right, and the picture's last 6-pixel band reaches into the row below (with 26-pixel cells a 4-row picture is drawn 108 px tall), which hid that row's text. After each new Sixel frame those neighbour cells are now sent again, after the picture, so they're drawn over it. Not needed inside tmux, which draws the picture itself
+- Sixel frames are encoded at exactly the picture's cell grid (ratatui-image's stateless Sixel); scaling to the whole area before trimming rows at the bottom of the screen crops the picture instead of narrowing it
+
 ## [0.6.9] - 2026-12-01
 
 ### Fixed

@@ -759,6 +759,7 @@ mod widget {
     use ratatui::widgets::Widget as _;
     use ratatui_image::picker::{Picker, ProtocolType};
     use ratatui_image::protocol::kitty::Kitty;
+    use ratatui_image::protocol::sixel::Sixel;
     use ratatui_image::protocol::{Protocol, StatefulProtocol};
     use ratatui_image::{Resize, StatefulImage};
 
@@ -802,6 +803,9 @@ mod widget {
         /// Area the Sixel picture was cropped for (rows given up at the
         /// bottom of the screen depend on it).
         state_area: Cell<Option<Rect>>,
+        /// Sixel picture, encoded from a canvas cut to whole 6-pixel bands
+        /// (see [`Image::sixel_canvas`]).
+        sixel: RefCell<Option<Protocol>>,
         /// Cell size in pixels the cached encodings were made for.
         cell_used: Cell<Option<(u16, u16)>>,
         /// Every pixel fully opaque: a new Sixel frame then hides the old one.
@@ -833,6 +837,9 @@ mod widget {
             parity: bool,
             /// The grid's cells as the picture left them, row by row.
             cells: Vec<(String, ratatui::style::Style)>,
+            /// Sixel outside tmux: send the cells Konsole blanks around the
+            /// picture again after each new frame.
+            neighbours: bool,
         },
     }
 
@@ -883,6 +890,7 @@ mod widget {
                 last_encode: Cell::new(None),
                 kitty: RefCell::new(None),
                 state_area: Cell::new(None),
+                sixel: RefCell::new(None),
                 cell_used: Cell::new(None),
             };
             image.opaque.set(is_opaque(&image.pixels.borrow()));
@@ -914,6 +922,35 @@ mod widget {
         pub fn with_max_fps(self, fps: Option<f32>) -> Self {
             self.set_max_fps(fps);
             self
+        }
+
+        /// The Sixel frame's pixels: scaled to fit the whole area (so giving
+        /// up rows at the bottom of the screen crops instead of narrowing),
+        /// then cut to the rows allowed. Returns the canvas and its size in
+        /// cells. Sixel's 6-pixel bands can spill a few pixels into the row
+        /// below; those cells are sent again after the picture (see
+        /// `mend_escape`).
+        fn sixel_canvas(
+            &self,
+            img: DynamicImage,
+            font: ratatui_image::FontSize,
+            area: Rect,
+            rows: u16,
+        ) -> Option<(DynamicImage, ratatui::layout::Size)> {
+            let (fw, fh) = (u32::from(font.width.max(1)), u32::from(font.height.max(1)));
+            let fit = Resize::Scale(None).size_for(&img, font, area.as_size());
+            let (cols, fit_rows) = (fit.width.min(area.width), fit.height.min(area.height));
+            let width = u32::from(cols) * fw;
+            let full = u32::from(fit_rows) * fh;
+            let height = full.min(u32::from(rows) * fh);
+            if width == 0 || height == 0 {
+                return None;
+            }
+            let canvas = img
+                .resize_exact(width, full, image::imageops::FilterType::Triangle)
+                .crop_imm(0, 0, width, height);
+            let cells = ratatui::layout::Size::new(cols, height.div_ceil(fh) as u16);
+            Some((canvas, cells))
         }
 
         /// Kitty: send the picture at its own pixel size and let the terminal
@@ -1008,11 +1045,13 @@ mod widget {
                     escape,
                     parity,
                     cells,
+                    neighbours,
                 } => Some(FrameImage::Escape {
                     grid: *grid,
                     escape: escape.clone(),
                     parity: *parity,
                     cells: cells.clone(),
+                    neighbours: *neighbours,
                     pixels: self.pixels.clone(),
                 }),
                 Drawn::Cells => None,
@@ -1023,20 +1062,11 @@ mod widget {
         fn record_escape_frame(
             &self,
             ctx: &AppContext,
-            area: Rect,
+            grid: Rect,
             buf: &Buffer,
-            proto: Option<&StatefulProtocol>,
+            neighbours: bool,
         ) {
-            let Some(proto) = proto else {
-                return;
-            };
-            let size = proto.size_for(Resize::Scale(None), area.as_size());
-            let grid = Rect::new(
-                area.x,
-                area.y,
-                size.width.min(area.width),
-                size.height.min(area.height),
-            );
+            let area = grid;
             let escape = buf
                 .cell((area.x, area.y))
                 .map(|c| c.symbol().to_string())
@@ -1068,6 +1098,7 @@ mod widget {
                 escape,
                 parity,
                 cells,
+                neighbours,
             };
             if let Some(record) = self.frame_record() {
                 ctx.frame_images.borrow_mut().push(record);
@@ -1116,6 +1147,7 @@ mod widget {
             {
                 *self.state.borrow_mut() = None;
                 *self.kitty.borrow_mut() = None;
+                *self.sixel.borrow_mut() = None;
                 *self.covered_state.borrow_mut() = None;
                 self.state_area.set(None);
             }
@@ -1182,21 +1214,23 @@ mod widget {
                 area.height
             };
             let relayout = is_sixel && self.state_area.get() != Some(area);
-            if state.is_none() || (stale && !too_soon) || relayout {
-                let mut img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
-                if rows < area.height {
-                    // Scale for the full area, then crop the rows given up:
-                    // rescaling into fewer rows would narrow the picture too.
-                    let fit = Resize::Scale(None).size_for(&img, font, area.as_size());
-                    if fit.height > rows {
-                        let w = u32::from(fit.width) * u32::from(font.width);
-                        let h = u32::from(fit.height) * u32::from(font.height);
-                        img = img
-                            .resize_exact(w, h, image::imageops::FilterType::Triangle)
-                            .crop_imm(0, 0, w, u32::from(rows) * u32::from(font.height));
-                    }
+            let missing = if is_sixel {
+                self.sixel.borrow().is_none()
+            } else {
+                state.is_none()
+            };
+            if missing || (stale && !too_soon) || relayout {
+                let img = DynamicImage::ImageRgba8(self.pixels.borrow().clone());
+                if is_sixel {
+                    *self.sixel.borrow_mut() = self
+                        .sixel_canvas(img, font, area, rows)
+                        .and_then(|(canvas, size)| {
+                            Sixel::new(canvas, size, picker.tmux_detected()).ok()
+                        })
+                        .map(Protocol::Sixel);
+                } else {
+                    *state = Some(picker.new_resize_protocol(img));
                 }
-                *state = Some(picker.new_resize_protocol(img));
                 self.state_area.set(Some(area));
                 self.last_encode.set(Some(std::time::Instant::now()));
             } else if stale {
@@ -1216,16 +1250,30 @@ mod widget {
             if area.height == 0 {
                 return;
             }
-            if let Some(proto) = state.as_mut() {
+            // The picture's own cells, for the escape-frame record below.
+            let mut grid = area;
+            if is_sixel {
+                if let Some(proto) = self.sixel.borrow().as_ref() {
+                    ratatui_image::Image::new(proto).render(area, buf);
+                    let size = proto.size();
+                    grid = Rect::new(
+                        area.x,
+                        area.y,
+                        size.width.min(area.width),
+                        size.height.min(area.height),
+                    );
+                }
+            } else if let Some(proto) = state.as_mut() {
                 StatefulImage::default()
                     .resize(Resize::Scale(None))
                     .render(area, buf, proto);
-            }
-            if matches!(
-                picker.protocol_type(),
-                ProtocolType::Sixel | ProtocolType::Iterm2
-            ) {
-                // Recorded below, once the frame's final escape is known.
+                let size = proto.size_for(Resize::Scale(None), area.as_size());
+                grid = Rect::new(
+                    area.x,
+                    area.y,
+                    size.width.min(area.width),
+                    size.height.min(area.height),
+                );
             }
             if is_sixel {
                 // ratatui-image erases the cells before every Sixel frame, and
@@ -1244,7 +1292,7 @@ mod widget {
                 picker.protocol_type(),
                 ProtocolType::Sixel | ProtocolType::Iterm2
             ) {
-                self.record_escape_frame(ctx, area, buf, state.as_ref());
+                self.record_escape_frame(ctx, grid, buf, is_sixel && !picker.tmux_detected());
             }
         }
     }
@@ -1278,6 +1326,7 @@ mod widget {
             escape: String,
             parity: bool,
             cells: Vec<(String, ratatui::style::Style)>,
+            neighbours: bool,
             pixels: std::rc::Rc<RefCell<RgbaImage>>,
         },
     }
@@ -1297,8 +1346,14 @@ mod widget {
                     escape,
                     parity,
                     cells,
+                    neighbours,
                     pixels,
-                } => mend_escape(buf, *grid, escape, *parity, cells, &pixels.borrow()),
+                } => {
+                    mend_escape(buf, *grid, escape, *parity, cells, &pixels.borrow());
+                    if *neighbours && *parity {
+                        resend_sixel_neighbours(buf, *grid);
+                    }
+                }
             }
         }
     }
@@ -1359,6 +1414,35 @@ mod widget {
                     cell.bg
                 };
                 cell.set_bg(nudge(bg));
+            }
+        }
+    }
+
+    /// Konsole blanks the cells a Sixel picture touches to black, plus one
+    /// column to its right, and the picture's last 6-pixel band can spill
+    /// into the row below. Those neighbour cells already hold what belongs
+    /// there; change them by one blue (or, failing that, foreground) level so
+    /// ratatui sends them again, after the picture. Called on frames where the
+    /// parity is set; the next new frame clears it, so they change again.
+    fn resend_sixel_neighbours(buf: &mut Buffer, grid: Rect) {
+        use ratatui::style::Color;
+        let nudge = |c: Color| match c {
+            Color::Rgb(r, g, b) => Some(Color::Rgb(r, g, b ^ 1)),
+            _ => None,
+        };
+        let right = (grid.top()..=grid.bottom()).map(|y| (grid.right(), y));
+        let below = (grid.left()..grid.right()).map(|x| (x, grid.bottom()));
+        for pos in right.chain(below) {
+            let Some(cell) = buf.cell_mut(pos) else {
+                continue;
+            };
+            if cell.diff_option == CellDiffOption::Skip {
+                continue; // another picture's cell
+            }
+            if let Some(bg) = nudge(cell.bg) {
+                cell.set_bg(bg);
+            } else if let Some(fg) = nudge(cell.fg) {
+                cell.set_fg(fg);
             }
         }
     }
@@ -2043,5 +2127,105 @@ mod widget_tests {
         img.mend(&ctx, area, &mut buf);
         assert_ne!(buf.cell((3, 1)).unwrap().diff_option, CellDiffOption::Skip);
         assert_eq!(buf.cell((4, 1)).unwrap().diff_option, CellDiffOption::Skip);
+    }
+
+    /// Width and height from a Sixel frame's raster attributes ("1;1;W;H).
+    fn sixel_raster(sym: &str) -> (u32, u32) {
+        let at = sym.find("\"1;1;").expect("no raster attributes") + 5;
+        let rest: String = sym[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == ';')
+            .collect();
+        let mut parts = rest.split(';').map(|n| n.parse::<u32>().unwrap());
+        (parts.next().unwrap(), parts.next().unwrap())
+    }
+
+    fn sixel_ctx(cell: (u16, u16)) -> AppContext {
+        let mut ctx = AppContext::new();
+        #[allow(deprecated)]
+        let mut picker = Picker::from_fontsize(cell.into());
+        picker.set_protocol_type(ProtocolType::Sixel);
+        ctx.image_picker = Some(picker);
+        ctx.terminal_caps.image_protocol = crate::image::ImageProtocol::Sixel;
+        ctx.terminal_caps.cell_pixel_size = Some(cell);
+        ctx.terminal_size = (80, 40);
+        ctx
+    }
+
+    #[test]
+    fn sixel_frame_spans_whole_cells() {
+        // A picture narrower than its last cell left an unpainted strip.
+        // 10x26 cells; a square picture over 6x2 cells fits 52x52 px, which
+        // rounds up to 6 columns (60 px): the frame must be 60 px wide.
+        let ctx = sixel_ctx((10, 26));
+        let area = Rect::new(0, 0, 6, 2);
+        let img = Image::from_rgba(52, 52, [10, 200, 10, 255].repeat(52 * 52));
+        let (w, _) = sixel_raster(&first_symbol(&img, &ctx, area));
+        assert_eq!(w % 10, 0, "width {w} leaves part of a cell unpainted");
+    }
+
+    /// weather-tui's hour icon: 10x4 cells of 11x26 px over a panel
+    /// background, with an exact-fit 110x104 picture.
+    fn hour_icon() -> (AppContext, Image, Rect, Buffer) {
+        let ctx = sixel_ctx((11, 26));
+        let area = Rect::new(0, 0, 12, 6);
+        let mut buf = Buffer::empty(area);
+        for y in 0..6 {
+            for x in 0..12 {
+                buf.cell_mut((x, y))
+                    .unwrap()
+                    .set_bg(ratatui::style::Color::Rgb(28, 32, 44));
+            }
+        }
+        let img = Image::from_rgba(110, 104, [240, 200, 60, 255].repeat(110 * 104));
+        (ctx, img, Rect::new(0, 0, 10, 4), buf)
+    }
+
+    #[test]
+    fn exact_fit_icon_keeps_its_full_width() {
+        let (ctx, img, area, mut buf) = hour_icon();
+        img.render(&ctx, area, &mut buf);
+        let (w, h) = sixel_raster(buf.cell((0, 0)).unwrap().symbol());
+        assert_eq!(w, 110, "picture narrower than its 10 columns");
+        assert_eq!(h, 104);
+    }
+
+    #[test]
+    fn sixel_fills_its_rows_fully() {
+        // No band cut: Konsole blanks the cells around a Sixel anyway, so a
+        // shorter picture only leaves a black line; the neighbours are sent
+        // again after the picture instead.
+        let (ctx, img, area, mut buf) = hour_icon();
+        img.render(&ctx, area, &mut buf);
+        let (w, h) = sixel_raster(buf.cell((0, 0)).unwrap().symbol());
+        assert_eq!((w, h), (110, 104));
+    }
+
+    #[test]
+    fn cells_konsole_blanks_are_sent_again_after_a_new_frame() {
+        // Konsole blanks the cells a Sixel touches to black, plus one column
+        // to the right; the band spill reaches the row below. Those cells
+        // must differ from last frame whenever the picture is re-sent, so
+        // they're written again after it.
+        let (ctx, img, area, buf0) = hour_icon();
+        let img = img.with_max_fps(None);
+        let frame = |img: &Image| {
+            let mut buf = buf0.clone();
+            img.render(&ctx, area, &mut buf);
+            img.mend(&ctx, area, &mut buf);
+            buf
+        };
+        let a = frame(&img);
+        img.set_rgba(110, 104, [10, 20, 200, 255].repeat(110 * 104));
+        let b = frame(&img);
+        for p in [(10, 0), (10, 3), (0, 4), (9, 4), (10, 4)] {
+            assert_ne!(
+                a.cell(p).unwrap().bg,
+                b.cell(p).unwrap().bg,
+                "{p:?} not re-sent after the new frame"
+            );
+        }
+        // Cells further away are untouched.
+        assert_eq!(a.cell((11, 5)).map(|c| c.bg), b.cell((11, 5)).map(|c| c.bg));
     }
 }
