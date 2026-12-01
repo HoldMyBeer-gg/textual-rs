@@ -110,6 +110,10 @@ pub struct App {
     /// Key binding for cycling themes. Default: F5.
     /// Override with [`App::with_theme_cycle_key`] if needed.
     theme_cycle_key: (KeyCode, KeyModifiers),
+    /// `(min_columns, class)` pairs; see [`App::with_horizontal_breakpoints`].
+    horizontal_breakpoints: Vec<(u16, String)>,
+    /// `(min_rows, class)` pairs; see [`App::with_vertical_breakpoints`].
+    vertical_breakpoints: Vec<(u16, String)>,
     /// Optional callback invoked whenever the active theme changes.
     /// Receives the new theme name (e.g. `"tokyo-night"`).
     /// Use this to persist the user's theme choice across sessions.
@@ -170,6 +174,8 @@ impl App {
             mouse_capture_active: true,
             theme_cycle_key: (KeyCode::F(5), KeyModifiers::NONE),
             theme_changed_cb: None,
+            horizontal_breakpoints: Vec::new(),
+            vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: false,
         }
     }
@@ -202,7 +208,55 @@ impl App {
             mouse_capture_active: true,
             theme_cycle_key: (KeyCode::F(5), KeyModifiers::NONE),
             theme_changed_cb: None,
+            horizontal_breakpoints: Vec::new(),
+            vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: true,
+        }
+    }
+
+    /// Builder: put a width-dependent class on the active screen.
+    ///
+    /// Each entry is `(min_columns, class)`. The screen gets the class of the
+    /// entry with the largest `min_columns` that the terminal width reaches;
+    /// the other classes are removed. Style against it in TCSS:
+    ///
+    /// ```no_run
+    /// # use textual_rs::App;
+    /// # struct S;
+    /// # impl textual_rs::Widget for S {
+    /// #     fn widget_type_name(&self) -> &'static str { "S" }
+    /// #     fn render(&self, _: &textual_rs::widget::context::AppContext, _: ratatui::layout::Rect, _: &mut ratatui::buffer::Buffer) {}
+    /// # }
+    /// let app = App::new(|| Box::new(S))
+    ///     .with_horizontal_breakpoints(&[(0, "-narrow"), (90, "-wide")])
+    ///     .with_css("S.-narrow #sidebar { display: none; }");
+    /// ```
+    pub fn with_horizontal_breakpoints(mut self, breakpoints: &[(u16, &str)]) -> Self {
+        self.horizontal_breakpoints = owned_breakpoints(breakpoints);
+        self
+    }
+
+    /// Builder: put a height-dependent class on the active screen.
+    ///
+    /// Same rules as [`App::with_horizontal_breakpoints`], keyed on terminal rows.
+    pub fn with_vertical_breakpoints(mut self, breakpoints: &[(u16, &str)]) -> Self {
+        self.vertical_breakpoints = owned_breakpoints(breakpoints);
+        self
+    }
+
+    /// Set the terminal size seen by `@media` queries and swap the active
+    /// screen's breakpoint classes to match.
+    fn apply_terminal_size(&mut self, screen_id: WidgetId, cols: u16, rows: u16) {
+        if self.ctx.terminal_size != (cols, rows) {
+            self.ctx.terminal_size = (cols, rows);
+            self.needs_full_sync = true;
+        }
+        apply_breakpoints(&self.ctx, screen_id, &self.horizontal_breakpoints, cols);
+        apply_breakpoints(&self.ctx, screen_id, &self.vertical_breakpoints, rows);
+        // Classes may have changed here or in an event handler: either can
+        // move layout properties, so re-sync the whole tree.
+        if self.ctx.take_classes_changed() {
+            self.needs_full_sync = true;
         }
     }
 
@@ -805,7 +859,10 @@ impl App {
             None => return Ok(()),
         };
 
-        // a. Apply CSS cascade (top screen only — background screens are frozen)
+        // a. Apply CSS cascade (top screen only; background screens are frozen).
+        //    Size first: @media queries are evaluated against it.
+        let size = terminal.size()?;
+        self.apply_terminal_size(screen_id, size.width, size.height);
         apply_cascade_to_tree(screen_id, &self.stylesheets, &mut self.ctx);
 
         // b. Sync layout tree (top screen only)
@@ -817,7 +874,6 @@ impl App {
         }
 
         // c. Compute layout (top screen only; background screen layouts are preserved in cache)
-        let size = terminal.size()?;
         self.bridge
             .compute_layout(screen_id, size.width, size.height, &self.ctx);
 
@@ -893,8 +949,14 @@ impl App {
         };
 
         // Cascade + layout
+        self.apply_terminal_size(screen_id, cols, rows);
         apply_cascade_to_tree(screen_id, &self.stylesheets, &mut self.ctx);
-        self.bridge.sync_dirty_subtree(screen_id, &self.ctx);
+        if self.needs_full_sync {
+            self.bridge.sync_subtree(screen_id, &self.ctx);
+            self.needs_full_sync = false;
+        } else {
+            self.bridge.sync_dirty_subtree(screen_id, &self.ctx);
+        }
         self.bridge.compute_layout(screen_id, cols, rows, &self.ctx);
         clear_dirty_subtree(screen_id, &mut self.ctx);
 
@@ -1304,6 +1366,37 @@ impl App {
 
 /// Dispatch a scroll action (scroll_up/scroll_down) to a widget and bubble up the parent chain.
 /// Stops when a widget handles the action (has it in key_bindings).
+fn owned_breakpoints(breakpoints: &[(u16, &str)]) -> Vec<(u16, String)> {
+    let mut v: Vec<(u16, String)> = breakpoints
+        .iter()
+        .map(|&(min, class)| (min, class.to_string()))
+        .collect();
+    v.sort_by_key(|&(min, _)| min);
+    v
+}
+
+/// Give `screen_id` the class of the last breakpoint `size` reaches and strip
+/// the rest. `breakpoints` is sorted by threshold.
+fn apply_breakpoints(
+    ctx: &AppContext,
+    screen_id: WidgetId,
+    breakpoints: &[(u16, String)],
+    size: u16,
+) {
+    let active = breakpoints
+        .iter()
+        .rev()
+        .find(|(min, _)| size >= *min)
+        .map(|(_, class)| class.as_str());
+    for (_, class) in breakpoints {
+        if Some(class.as_str()) == active {
+            ctx.add_class(screen_id, class);
+        } else {
+            ctx.remove_class(screen_id, class);
+        }
+    }
+}
+
 fn dispatch_scroll_action(target: WidgetId, action: &str, ctx: &AppContext) {
     use crate::event::dispatch::collect_parent_chain;
     let chain = collect_parent_chain(target, ctx);

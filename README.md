@@ -47,6 +47,8 @@ A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io)
 - **8 border styles** -- ascii, blank, double, heavy, inner, outer, round, tall (McGugan Box)
 - **Box model** -- padding, margin, min/max width/height, flex grow
 - **Pseudo-classes** -- `:focus`, `:hover` with automatic visual feedback
+- **Responsive breakpoints** -- `@media (width < 70) { ... }` and size classes like `.-narrow` / `.-wide` on the screen
+- **Runtime classes** -- `ctx.add_class` / `remove_class` / `toggle_class` from any handler
 - **Custom themes** -- override any variable via user CSS
 
 ### Layout
@@ -169,6 +171,10 @@ Button.primary {
 
 *:focus {
     border: tall $accent;
+}
+
+@media (width < 70) {
+    #sidebar { display: none; }
 }
 ```
 

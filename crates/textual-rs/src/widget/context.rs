@@ -65,6 +65,14 @@ pub struct AppContext {
     pub theme: Theme,
     /// User stylesheets — stored here so ad-hoc pane rendering can resolve styles.
     pub stylesheets: Vec<Stylesheet>,
+    /// Terminal size as (columns, rows), updated before each cascade.
+    /// `@media` queries are evaluated against it.
+    pub terminal_size: (u16, u16),
+    /// Classes added at runtime (on top of [`Widget::classes`]). Use
+    /// [`AppContext::add_class`] and friends rather than touching this directly.
+    pub runtime_classes: RefCell<SecondaryMap<WidgetId, Vec<String>>>,
+    /// Set when a runtime class changes, so the next render re-syncs layout.
+    classes_changed: Cell<bool>,
     /// Dedicated channel for worker results. Set by App::run_async before the event loop starts.
     /// Workers send (WidgetId, Box<dyn Any + Send>) through this channel to the event loop.
     pub worker_tx: Option<flume::Sender<(WidgetId, Box<dyn Any + Send>)>>,
@@ -147,6 +155,9 @@ impl AppContext {
             pending_screen_pops: Cell::new(0),
             theme: theme::default_dark_theme(),
             stylesheets: Vec::new(),
+            terminal_size: (80, 24),
+            runtime_classes: RefCell::new(SecondaryMap::new()),
+            classes_changed: Cell::new(false),
             worker_tx: None,
             worker_handles: RefCell::new(SecondaryMap::new()),
             pending_recompose: RefCell::new(Vec::new()),
@@ -170,6 +181,71 @@ impl AppContext {
     /// After calling this, a full re-cascade should be triggered to apply new theme colors.
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
+    }
+
+    /// Add a CSS class to a widget at runtime. Styles update on the next render.
+    ///
+    /// Callable from event handlers (`&self`). Adding a class the widget already
+    /// has is a no-op.
+    pub fn add_class(&self, id: WidgetId, class: &str) {
+        if self.has_class(id, class) {
+            return;
+        }
+        let mut map = self.runtime_classes.borrow_mut();
+        match map.get_mut(id) {
+            Some(list) => list.push(class.to_string()),
+            None => {
+                map.insert(id, vec![class.to_string()]);
+            }
+        }
+        self.classes_changed.set(true);
+    }
+
+    /// Remove a runtime CSS class from a widget. Classes declared by
+    /// [`Widget::classes`] can't be removed.
+    pub fn remove_class(&self, id: WidgetId, class: &str) {
+        let mut map = self.runtime_classes.borrow_mut();
+        if let Some(list) = map.get_mut(id) {
+            let before = list.len();
+            list.retain(|c| c != class);
+            if list.len() != before {
+                self.classes_changed.set(true);
+            }
+        }
+    }
+
+    /// Add the class if absent, remove it if present. Returns true if the
+    /// widget has the class afterwards.
+    pub fn toggle_class(&self, id: WidgetId, class: &str) -> bool {
+        let present = self
+            .runtime_classes
+            .borrow()
+            .get(id)
+            .is_some_and(|l| l.iter().any(|c| c == class));
+        if present {
+            self.remove_class(id, class);
+        } else {
+            self.add_class(id, class);
+        }
+        !present
+    }
+
+    /// True if the widget has the class, either from [`Widget::classes`] or
+    /// added at runtime.
+    pub fn has_class(&self, id: WidgetId, class: &str) -> bool {
+        self.arena
+            .get(id)
+            .is_some_and(|w| w.classes().contains(&class))
+            || self
+                .runtime_classes
+                .borrow()
+                .get(id)
+                .is_some_and(|l| l.iter().any(|c| c == class))
+    }
+
+    /// Return whether any runtime class changed since the last call, and reset.
+    pub fn take_classes_changed(&self) -> bool {
+        self.classes_changed.replace(false)
     }
 
     /// Schedule a widget for recomposition on the next event loop tick.
@@ -498,5 +574,57 @@ impl AppContext {
             .get(id)
             .map(render_style::text_style)
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod class_tests {
+    use super::*;
+    use ratatui::{buffer::Buffer, layout::Rect};
+
+    struct Tagged;
+    impl Widget for Tagged {
+        fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+        fn widget_type_name(&self) -> &'static str {
+            "Tagged"
+        }
+        fn classes(&self) -> &[&str] {
+            &["static"]
+        }
+    }
+
+    #[test]
+    fn add_remove_toggle_has_class() {
+        let mut ctx = AppContext::new();
+        let id = ctx.arena.insert(Box::new(Tagged));
+
+        assert!(ctx.has_class(id, "static"), "static classes count");
+        assert!(!ctx.has_class(id, "x"));
+
+        ctx.add_class(id, "x");
+        ctx.add_class(id, "x");
+        assert!(ctx.has_class(id, "x"));
+        assert_eq!(ctx.runtime_classes.borrow()[id], vec!["x".to_string()]);
+
+        assert!(!ctx.toggle_class(id, "x"), "toggle returns new state");
+        assert!(!ctx.has_class(id, "x"));
+        assert!(ctx.toggle_class(id, "x"));
+        ctx.remove_class(id, "x");
+        assert!(!ctx.has_class(id, "x"));
+    }
+
+    #[test]
+    fn class_changes_flag_restyle_only_when_something_changed() {
+        let mut ctx = AppContext::new();
+        let id = ctx.arena.insert(Box::new(Tagged));
+        assert!(!ctx.take_classes_changed());
+
+        ctx.add_class(id, "x");
+        assert!(ctx.take_classes_changed());
+        assert!(!ctx.take_classes_changed(), "flag clears on take");
+
+        ctx.add_class(id, "x");
+        ctx.remove_class(id, "nope");
+        assert!(!ctx.take_classes_changed(), "no-op changes don't flag");
     }
 }

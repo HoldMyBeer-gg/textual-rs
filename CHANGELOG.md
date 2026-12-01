@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `@media` queries on terminal size: `(width < 70)`, `<=`, `>`, `>=`, `=`, `min-`/`max-width`/`height`, joined with `and`, nestable
+- `App::with_horizontal_breakpoints` / `with_vertical_breakpoints` put a size class (e.g. `-narrow`, `-wide`) on the active screen
+- Runtime classes: `AppContext::add_class`, `remove_class`, `toggle_class`, `has_class`; `.class` selectors match them
+- `AppContext::terminal_size`, updated before each cascade
+- `TestApp::from_app` and `TestApp::resize` for testing configured apps and resizes
+
 ## [0.3.8] - 2026-03-28
 
 ### Fixed

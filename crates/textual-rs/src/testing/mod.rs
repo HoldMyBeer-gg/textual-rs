@@ -64,6 +64,36 @@ impl TestApp {
         }
     }
 
+    /// Create a TestApp from an already-configured [`App`] (custom CSS,
+    /// breakpoints, theme, ...).
+    pub fn from_app(cols: u16, rows: u16, mut app: App) -> Self {
+        let _ = any_spawner::Executor::init_tokio();
+        app.set_skip_animations(true);
+        let (tx, rx) = flume::unbounded::<AppEvent>();
+        app.set_event_tx(tx.clone());
+        let backend = TestBackend::new(cols, rows);
+        let mut terminal = Terminal::new(backend).expect("failed to create TestBackend terminal");
+        app.mount_root_screen();
+        app.render_to_terminal(&mut terminal)
+            .expect("failed initial render");
+        TestApp {
+            app,
+            terminal,
+            tx,
+            rx,
+        }
+    }
+
+    /// Resize the virtual terminal and re-render, like a real terminal resize.
+    /// `@media` queries and breakpoint classes follow the new size.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        self.terminal.backend_mut().resize(cols, rows);
+        self.terminal
+            .resize(ratatui::layout::Rect::new(0, 0, cols, rows))
+            .expect("failed to resize TestBackend terminal");
+        self.process_event(AppEvent::Resize(cols, rows));
+    }
+
     /// Create a TestApp WITH built-in CSS (for tests that need proper widget layout).
     pub fn new_styled(
         cols: u16,

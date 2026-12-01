@@ -95,6 +95,7 @@ pub fn unmount_widget(id: WidgetId, ctx: &mut AppContext) {
         ctx.inline_styles.remove(did);
         ctx.dirty.remove(did);
         ctx.pseudo_classes.remove(did);
+        ctx.runtime_classes.borrow_mut().remove(did);
     }
 
     // Clear focus if focused widget was part of the subtree
@@ -704,5 +705,14 @@ mod tests {
 
         pop_screen(&mut ctx);
         assert_eq!(ctx.focus_history.len(), 0);
+    }
+
+    #[test]
+    fn unmount_widget_clears_runtime_classes() {
+        let mut ctx = AppContext::new();
+        let id = mount_widget(Box::new(SimpleWidget::new(false)), None, &mut ctx);
+        ctx.add_class(id, "busy");
+        unmount_widget(id, &mut ctx);
+        assert!(!ctx.runtime_classes.borrow().contains_key(id));
     }
 }
