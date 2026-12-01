@@ -285,6 +285,38 @@ impl App {
         self.set_image_protocol(detected, (font.width, font.height));
     }
 
+    /// Set the size of one terminal cell in pixels, as after a font change.
+    ///
+    /// `App::run` does this itself on every resize, from the window-size
+    /// ioctl; call it when you know better, or in tests. Pictures re-encode
+    /// for the new cells on the next render.
+    pub fn set_cell_pixel_size(&mut self, cell: (u16, u16)) {
+        self.ctx.terminal_caps.cell_pixel_size = Some(cell);
+        #[cfg(feature = "images")]
+        if let Some(old) = self.ctx.image_picker.as_ref() {
+            let protocol = old.protocol_type();
+            #[allow(deprecated)] // the only way to give a picker a known cell size
+            let mut picker = ratatui_image::picker::Picker::from_fontsize(cell.into());
+            picker.set_protocol_type(protocol);
+            self.ctx.image_picker = Some(picker);
+        }
+    }
+
+    /// After a resize: a font change alters the cell size as well as the
+    /// column and row count. Re-read it from the window-size ioctl.
+    fn refresh_cell_size(&mut self) {
+        let Ok(w) = crossterm::terminal::window_size() else {
+            return;
+        };
+        if let Some(cell) =
+            crate::image::cell_size_from_window(w.columns, w.rows, w.width, w.height)
+        {
+            if self.ctx.terminal_caps.cell_pixel_size != Some(cell) {
+                self.set_cell_pixel_size(cell);
+            }
+        }
+    }
+
     /// Apply the override order to `detected` and record the result.
     fn set_image_protocol(&mut self, detected: crate::image::ImageProtocol, cell: (u16, u16)) {
         use crate::image::{resolve_protocol, ImageProtocol};
@@ -881,6 +913,7 @@ impl App {
 
                         Ok(AppEvent::Resize(_, _)) => {
                             self.needs_full_sync = true;
+                            self.refresh_cell_size();
                             // Re-sync mouse capture state after resize to prevent
                             // terminal state from desynchronizing.
                             {

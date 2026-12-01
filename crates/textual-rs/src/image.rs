@@ -308,6 +308,8 @@ mod widget {
         /// Area the Sixel picture was cropped for (rows given up at the
         /// bottom of the screen depend on it).
         state_area: Cell<Option<Rect>>,
+        /// Cell size in pixels the cached encodings were made for.
+        cell_used: Cell<Option<(u16, u16)>>,
     }
 
     /// A Kitty image id that no other picture in this process uses, and that
@@ -349,6 +351,7 @@ mod widget {
                 last_encode: Cell::new(None),
                 kitty: RefCell::new(None),
                 state_area: Cell::new(None),
+                cell_used: Cell::new(None),
             }
         }
 
@@ -440,6 +443,27 @@ mod widget {
             let stale = self.stale.replace(false);
             if stale {
                 *self.covered_state.borrow_mut() = None;
+            }
+            // A font change alters the cell size: every encoding was laid out
+            // for the old cells and must be rebuilt.
+            let cell = ctx
+                .image_picker
+                .as_ref()
+                .map(|p| {
+                    let f = p.font_size();
+                    (f.width, f.height)
+                })
+                .or(ctx.cell_pixel_size())
+                .unwrap_or((10, 20));
+            if self
+                .cell_used
+                .replace(Some(cell))
+                .is_some_and(|old| old != cell)
+            {
+                *self.state.borrow_mut() = None;
+                *self.kitty.borrow_mut() = None;
+                *self.covered_state.borrow_mut() = None;
+                self.state_area.set(None);
             }
             // Sixel and iTerm2 mark covered cells Skip, so text on top never
             // shows; Kitty placeholders blank the rest of a row once text
@@ -832,5 +856,26 @@ mod widget_tests {
         );
         assert_eq!(buf.cell((7, 2)).unwrap().diff_option, CellDiffOption::Skip);
         assert_ne!(buf.cell((7, 3)).unwrap().diff_option, CellDiffOption::Skip);
+    }
+
+    #[test]
+    fn new_cell_size_re_lays_out_the_picture() {
+        // Font got bigger: 20x20 px cells instead of 10x20. The same 8x4-cell
+        // area now holds 160x80 px, so a square picture fits 4x4 cells.
+        let mut ctx = ctx_with(ProtocolType::Kitty);
+        let area = Rect::new(0, 0, 8, 4);
+        let img = Image::from_rgba(8, 8, vec![200; 8 * 8 * 4]).with_max_fps(None);
+        assert!(first_symbol(&img, &ctx, area).contains("c=8,r=4,"));
+
+        #[allow(deprecated)]
+        let mut bigger = Picker::from_fontsize((20, 20).into());
+        bigger.set_protocol_type(ProtocolType::Kitty);
+        ctx.image_picker = Some(bigger);
+        let sym = first_symbol(&img, &ctx, area);
+        assert!(
+            sym.contains("c=4,r=4,"),
+            "still laid out for old cells: {}",
+            &sym[..sym.len().min(80)]
+        );
     }
 }

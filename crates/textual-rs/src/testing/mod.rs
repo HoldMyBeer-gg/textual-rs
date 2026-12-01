@@ -88,6 +88,12 @@ impl TestApp {
         }
     }
 
+    /// Change the cell size in pixels, as a font change would, and re-render.
+    pub fn set_cell_pixel_size(&mut self, cell: (u16, u16)) {
+        self.app.set_cell_pixel_size(cell);
+        self.process_event(AppEvent::RenderRequest);
+    }
+
     /// Resize the virtual terminal and re-render, like a real terminal resize.
     /// `@media` queries and breakpoint classes follow the new size.
     pub fn resize(&mut self, cols: u16, rows: u16) {
