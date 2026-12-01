@@ -466,6 +466,73 @@ impl AppContext {
         abort
     }
 
+    /// Deliver a [`TimerTick`](crate::event::timer::TimerTick) to widget
+    /// `id` every `every`, starting one period from now. The app re-renders
+    /// after each tick. Stops on [`TimerHandle::cancel`] or when the widget
+    /// unmounts.
+    ///
+    /// If ticks fall behind (a slow frame), missed ones are skipped rather
+    /// than delivered in a burst.
+    ///
+    /// # Panics
+    /// If called before the app's worker channel exists (it does by the time
+    /// `on_mounted` runs, in `App::run` and under `TestApp`).
+    ///
+    /// [`TimerHandle::cancel`]: crate::event::timer::TimerHandle::cancel
+    pub fn set_interval(
+        &self,
+        id: WidgetId,
+        every: std::time::Duration,
+    ) -> crate::event::timer::TimerHandle {
+        self.spawn_timer(id, every, true)
+    }
+
+    /// Deliver one [`TimerTick`](crate::event::timer::TimerTick) to widget
+    /// `id` after `after`. Cancelled like [`AppContext::set_interval`].
+    pub fn set_timer(
+        &self,
+        id: WidgetId,
+        after: std::time::Duration,
+    ) -> crate::event::timer::TimerHandle {
+        self.spawn_timer(id, after, false)
+    }
+
+    fn spawn_timer(
+        &self,
+        id: WidgetId,
+        period: std::time::Duration,
+        repeat: bool,
+    ) -> crate::event::timer::TimerHandle {
+        use crate::event::timer::{TimerHandle, TimerId, TimerTick};
+        let tx = self
+            .worker_tx
+            .clone()
+            .expect("set_interval/set_timer called before the app's worker channel exists");
+        let timer = TimerId::next();
+        let task = tokio::task::spawn_local(async move {
+            let start = tokio::time::Instant::now() + period;
+            let mut ticker =
+                tokio::time::interval_at(start, period.max(std::time::Duration::from_millis(1)));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticker.tick().await;
+                let tick: Box<dyn Any + Send> = Box::new(TimerTick { timer });
+                if tx.send((id, tick)).is_err() || !repeat {
+                    break;
+                }
+            }
+        });
+        let abort = task.abort_handle();
+        // Same list as workers: unmount cancels everything in it.
+        self.worker_handles
+            .borrow_mut()
+            .entry(id)
+            .unwrap()
+            .or_default()
+            .push(abort.clone());
+        TimerHandle::new(timer, abort)
+    }
+
     /// Spawn an async worker with a progress channel. The worker receives a
     /// `flume::Sender<P>` for sending progress updates, and its final result is
     /// delivered as a `WorkerResult<T>` message. Progress updates are delivered

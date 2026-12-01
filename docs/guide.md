@@ -762,6 +762,31 @@ async fn loads_on_mount() {
 }
 ```
 
+### Timers
+
+Run something on a schedule without polling the clock from `render`. `ctx.set_interval(id, every)` delivers a `TimerTick` to the widget every period; `ctx.set_timer(id, after)` delivers one. The app re-renders after each tick, and timers stop when the widget unmounts:
+
+```rust
+use textual_rs::event::timer::{TimerHandle, TimerTick};
+
+fn on_mounted(&self, id: WidgetId, ctx: &AppContext) {
+    // Refresh the forecast every 15 minutes.
+    *self.refresh.borrow_mut() = Some(ctx.set_interval(id, Duration::from_secs(15 * 60)));
+}
+
+fn on_event(&self, event: &dyn Any, ctx: &AppContext) -> EventPropagation {
+    if let Some(tick) = event.downcast_ref::<TimerTick>() {
+        if self.refresh.borrow().as_ref().map(|h| h.id()) == Some(tick.timer) {
+            ctx.run_worker(self.my_id.get(), fetch_forecast());
+            return EventPropagation::Stop;
+        }
+    }
+    EventPropagation::Continue
+}
+```
+
+`TimerHandle::cancel()` stops a timer early. Missed ticks (after a slow frame) are skipped, not delivered in a burst. Under `TestApp`, run the test in a `LocalSet` and wait with `pilot.settle_until(...)`.
+
 ### Worker with Progress
 
 Stream incremental updates during long-running tasks:
