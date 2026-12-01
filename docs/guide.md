@@ -909,7 +909,12 @@ fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
 }
 ```
 
-With half blocks the text sits on the picture's colours. With Kitty a cell can show text or pixels, not both, so each text cell is a hole in the picture: after the frame the app gives it the average colour of the pixels it covers (unless your text set its own background), and restarts the picture after the text so the rest of the row keeps drawing. `Image::mend` does the same by hand, for rendering outside the app. Sixel and iTerm2 don't support text on a picture yet: text there is hidden under it.
+With half blocks the text sits on the picture's colours. With a pixel protocol a cell shows text or pixels, not both, so each text cell is a small hole in the picture. After the frame the app gives each one the average colour of the pixels it covers (unless your text set its own background), and keeps the rest of the picture whole:
+
+- Kitty: the picture restarts after the text so the rest of the row keeps drawing.
+- Sixel and iTerm2: text cells are sent after the picture, and again whenever the picture changes, so a new frame never paints over them.
+
+`Image::mend` does the same by hand, for rendering outside the app.
 
 ### Overlays
 
