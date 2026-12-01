@@ -247,8 +247,26 @@ impl App {
     /// Must run after raw mode is on and before the input reader starts.
     #[cfg(feature = "images")]
     fn init_images_live(&mut self) {
-        use crate::image::ImageProtocol;
+        use crate::image::{should_query_terminal, ImageProtocol};
         use ratatui_image::picker::{Picker, ProtocolType};
+
+        let forced = ImageProtocol::from_env().or(self.image_protocol);
+        if !should_query_terminal(forced, cfg!(windows)) {
+            // Nothing to ask, or nobody to answer: take the cell size from
+            // the window-size ioctl and let set_image_protocol apply `forced`.
+            let cell = crossterm::terminal::window_size()
+                .ok()
+                .and_then(|w| {
+                    crate::image::cell_size_from_window(w.columns, w.rows, w.width, w.height)
+                })
+                .unwrap_or((10, 20));
+            #[allow(deprecated)] // the only way to give a picker a known cell size
+            let picker = Picker::from_fontsize(cell.into());
+            self.ctx.image_picker = Some(picker);
+            self.set_image_protocol(ImageProtocol::Halfblocks, cell);
+            return;
+        }
+
         let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
         let mut detected = match picker.protocol_type() {
             ProtocolType::Halfblocks => ImageProtocol::Halfblocks,

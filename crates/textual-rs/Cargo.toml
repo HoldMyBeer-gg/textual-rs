@@ -76,3 +76,8 @@ path = "examples/tutorial_06_screens.rs"
 [[example]]
 name = "pacman"
 path = "examples/pacman.rs"
+
+[[example]]
+name = "pixels"
+path = "examples/pixels.rs"
+required-features = ["images"]

@@ -61,6 +61,25 @@ pub fn resolve_protocol(
     env_override.or(app_choice).unwrap_or(detected)
 }
 
+/// Whether to ask the terminal about graphics at startup.
+///
+/// The query is skipped when a protocol is already forced (nothing to learn)
+/// and on Windows, where ConPTY often drops the answers. A terminal that never
+/// answers leaves the query's reader blocked on stdin, and it swallows the
+/// user's first keypress.
+pub fn should_query_terminal(forced: Option<ImageProtocol>, is_windows: bool) -> bool {
+    forced.is_none() && !is_windows
+}
+
+/// Cell size in pixels from the window size in cells and pixels, as the
+/// terminal reports it. `None` when it reports no pixel size.
+pub fn cell_size_from_window(cols: u16, rows: u16, px_w: u16, px_h: u16) -> Option<(u16, u16)> {
+    if cols == 0 || rows == 0 || px_w == 0 || px_h == 0 {
+        return None;
+    }
+    Some((px_w / cols, px_h / rows))
+}
+
 /// Whether the terminal attached right now is Kitty, judged from `TERM` and,
 /// inside tmux, the attached client's terminal name.
 ///
@@ -136,6 +155,28 @@ mod tests {
             Some("xterm-kitty"),
             Some("xterm-256color")
         ));
+    }
+
+    #[test]
+    fn query_only_when_nothing_is_forced_and_not_on_windows() {
+        // The query's reader thread swallows the next keypress when the
+        // terminal never answers, so skip it whenever it isn't needed.
+        assert!(should_query_terminal(None, false));
+        assert!(!should_query_terminal(Some(ImageProtocol::Sixel), false));
+        assert!(!should_query_terminal(
+            Some(ImageProtocol::Halfblocks),
+            false
+        ));
+        assert!(!should_query_terminal(None, true));
+    }
+
+    #[test]
+    fn cell_size_comes_from_window_pixels() {
+        assert_eq!(cell_size_from_window(80, 24, 800, 480), Some((10, 20)));
+        assert_eq!(cell_size_from_window(100, 30, 900, 600), Some((9, 20)));
+        // Terminals that don't report pixels give zeros.
+        assert_eq!(cell_size_from_window(80, 24, 0, 0), None);
+        assert_eq!(cell_size_from_window(0, 0, 800, 480), None);
     }
 
     #[test]
