@@ -23,8 +23,9 @@ pub struct ToastEntry {
     pub severity: ToastSeverity,
     /// Auto-dismiss after this many milliseconds. 0 = persistent (never auto-dismiss).
     pub timeout_ms: u64,
-    /// Number of ticks elapsed since this toast was shown. Each tick ≈ 33ms at 30fps.
-    pub elapsed_ticks: u32,
+    /// When the toast appeared. It expires `timeout_ms` after this, however
+    /// many frames were drawn in between.
+    pub shown_at: std::time::Instant,
 }
 
 /// Push a new toast onto the stack. If there are already 5 toasts, the oldest (index 0) is dropped.
@@ -41,20 +42,22 @@ pub fn push_toast(
         message,
         severity,
         timeout_ms,
-        elapsed_ticks: 0,
+        shown_at: std::time::Instant::now(),
     });
 }
 
-/// Advance all toast countdowns by one tick and remove expired toasts.
-/// Persistent toasts (timeout_ms == 0) are never removed.
-/// Each tick ≈ 33ms at ~30fps.
+/// Remove toasts whose timeout has passed. Persistent toasts
+/// (timeout_ms == 0) are never removed.
 pub fn tick_toasts(toasts: &mut Vec<ToastEntry>) {
-    for toast in toasts.iter_mut() {
-        if toast.timeout_ms > 0 {
-            toast.elapsed_ticks += 1;
-        }
-    }
-    toasts.retain(|t| t.timeout_ms == 0 || (t.elapsed_ticks as u64 * 33) < t.timeout_ms);
+    tick_toasts_at(toasts, std::time::Instant::now());
+}
+
+/// [`tick_toasts`] with an explicit clock, for tests.
+pub fn tick_toasts_at(toasts: &mut Vec<ToastEntry>, now: std::time::Instant) {
+    toasts.retain(|t| {
+        t.timeout_ms == 0
+            || now.saturating_duration_since(t.shown_at).as_millis() < u128::from(t.timeout_ms)
+    });
 }
 
 /// Render all active toasts into the buffer, stacked in the bottom-right corner.
@@ -201,7 +204,7 @@ mod tests {
             message: msg.to_string(),
             severity: ToastSeverity::Info,
             timeout_ms,
-            elapsed_ticks: 0,
+            shown_at: std::time::Instant::now(),
         }
     }
 
@@ -211,12 +214,11 @@ mod tests {
             message: "Hello".to_string(),
             severity: ToastSeverity::Warning,
             timeout_ms: 3000,
-            elapsed_ticks: 0,
+            shown_at: std::time::Instant::now(),
         };
         assert_eq!(entry.message, "Hello");
         assert_eq!(entry.severity, ToastSeverity::Warning);
         assert_eq!(entry.timeout_ms, 3000);
-        assert_eq!(entry.elapsed_ticks, 0);
     }
 
     #[test]
@@ -235,10 +237,9 @@ mod tests {
 
     #[test]
     fn tick_toasts_retains_active_toasts() {
-        let mut toasts = vec![make_info_entry("active", 3000)]; // needs 91 ticks to expire (3000/33)
+        let mut toasts = vec![make_info_entry("active", 3000)];
         tick_toasts(&mut toasts);
         assert_eq!(toasts.len(), 1);
-        assert_eq!(toasts[0].elapsed_ticks, 1);
     }
 
     #[test]
@@ -246,10 +247,10 @@ mod tests {
         let mut toasts = vec![ToastEntry {
             message: "expired".to_string(),
             severity: ToastSeverity::Info,
-            timeout_ms: 33, // expires after 1 tick (1 * 33 >= 33)
-            elapsed_ticks: 0,
+            timeout_ms: 33,
+            shown_at: std::time::Instant::now() - std::time::Duration::from_millis(40),
         }];
-        tick_toasts(&mut toasts); // elapsed_ticks becomes 1; 1*33 >= 33 → remove
+        tick_toasts(&mut toasts); // shown 40 ms ago with a 33 ms timeout
         assert!(toasts.is_empty(), "expired toast should be removed");
     }
 
@@ -259,15 +260,13 @@ mod tests {
             message: "persistent".to_string(),
             severity: ToastSeverity::Info,
             timeout_ms: 0, // persistent
-            elapsed_ticks: 0,
+            shown_at: std::time::Instant::now(),
         }];
         // Tick many times — should never be removed
         for _ in 0..1000 {
             tick_toasts(&mut toasts);
         }
         assert_eq!(toasts.len(), 1);
-        // elapsed_ticks should not advance for persistent toasts
-        assert_eq!(toasts[0].elapsed_ticks, 0);
     }
 
     #[test]
@@ -301,7 +300,7 @@ mod tests {
             message: "Hello world".to_string(),
             severity: ToastSeverity::Info,
             timeout_ms: 3000,
-            elapsed_ticks: 0,
+            shown_at: std::time::Instant::now(),
         }];
         render_toasts(&toasts, area, &mut buf, &theme);
 
@@ -332,19 +331,19 @@ mod tests {
                 message: "toast-0".to_string(),
                 severity: ToastSeverity::Info,
                 timeout_ms: 3000,
-                elapsed_ticks: 0,
+                shown_at: std::time::Instant::now(),
             },
             ToastEntry {
                 message: "toast-1".to_string(),
                 severity: ToastSeverity::Warning,
                 timeout_ms: 3000,
-                elapsed_ticks: 0,
+                shown_at: std::time::Instant::now(),
             },
             ToastEntry {
                 message: "toast-2".to_string(),
                 severity: ToastSeverity::Error,
                 timeout_ms: 3000,
-                elapsed_ticks: 0,
+                shown_at: std::time::Instant::now(),
             },
         ];
         render_toasts(&toasts, area, &mut buf, &theme);
@@ -401,5 +400,33 @@ mod tests {
             " ",
             "Expected border at left edge of narrow toast"
         );
+    }
+
+    #[test]
+    fn toasts_expire_by_wall_clock_not_frame_count() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let mut toasts = Vec::new();
+        push_toast(&mut toasts, "hi".into(), ToastSeverity::Info, 3000);
+        toasts[0].shown_at = t0;
+        // Slow frames: only three ticks, but four seconds pass. Gone.
+        tick_toasts_at(&mut toasts, t0 + Duration::from_millis(1000));
+        tick_toasts_at(&mut toasts, t0 + Duration::from_millis(2900));
+        assert_eq!(toasts.len(), 1, "removed before its timeout");
+        tick_toasts_at(&mut toasts, t0 + Duration::from_millis(4000));
+        assert!(toasts.is_empty(), "outlived its timeout");
+    }
+
+    #[test]
+    fn fast_frames_do_not_shorten_a_toast() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let mut toasts = Vec::new();
+        push_toast(&mut toasts, "hi".into(), ToastSeverity::Info, 3000);
+        toasts[0].shown_at = t0;
+        for ms in (0..2000).step_by(5) {
+            tick_toasts_at(&mut toasts, t0 + Duration::from_millis(ms));
+        }
+        assert_eq!(toasts.len(), 1);
     }
 }

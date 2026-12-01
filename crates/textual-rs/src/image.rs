@@ -61,6 +61,29 @@ pub fn resolve_protocol(
     env_override.or(app_choice).unwrap_or(detected)
 }
 
+/// How many of `rows` cell rows a Sixel picture may use, given cells
+/// `cell_h` pixels tall, the picture's top row `top`, and the screen's height.
+///
+/// After a Sixel the terminal moves the cursor to the line below the last one
+/// the picture touched; if that is past the bottom, the whole screen scrolls.
+/// Sixel draws in 6-pixel bands, so the last band can spill into the row
+/// below the picture. Rows are given up until the band-rounded picture stays
+/// off the last screen row. Mid-screen, nothing is trimmed.
+pub fn sixel_rows(rows: u16, cell_h: u16, top: u16, screen_rows: u16) -> u16 {
+    let cell_h = u32::from(cell_h.max(1));
+    // Last screen row the picture may touch, so the cursor stays on screen.
+    let limit = u32::from(screen_rows).saturating_sub(1);
+    (0..=rows)
+        .rev()
+        .find(|&r| {
+            let px = u32::from(r) * cell_h;
+            let banded = px.div_ceil(6) * 6;
+            let touched = banded.div_ceil(cell_h);
+            u32::from(top) + touched <= limit
+        })
+        .unwrap_or(0)
+}
+
 /// Whether to ask the terminal about graphics at startup.
 ///
 /// The query is skipped when a protocol is already forced (nothing to learn)
@@ -177,6 +200,25 @@ mod tests {
         // Terminals that don't report pixels give zeros.
         assert_eq!(cell_size_from_window(80, 24, 0, 0), None);
         assert_eq!(cell_size_from_window(0, 0, 800, 480), None);
+    }
+
+    #[test]
+    fn sixel_rows_keep_the_picture_off_the_last_screen_row() {
+        // Konsole, 36 rows, 26 px cells. 34 rows from row 1 = 884 px, which
+        // rounds up to 888 in 6 px bands and touches row 35, the last one:
+        // the cursor then lands below the screen and it scrolls.
+        assert_eq!(sixel_rows(34, 26, 1, 36), 33); // 858 px, ends on row 33
+                                                   // Band-aligned and clear of the bottom: untouched.
+        assert_eq!(sixel_rows(10, 24, 0, 40), 10);
+        // Mid-screen, a few pixels of spill into the next row are harmless.
+        assert_eq!(sixel_rows(34, 26, 0, 100), 34);
+        assert_eq!(sixel_rows(2, 20, 0, 24), 2);
+        // Ending exactly on the last row scrolls too.
+        assert_eq!(sixel_rows(10, 24, 30, 40), 9);
+        // 20 px cells: 11 rows = 220 -> 222 px spills into a 12th row.
+        assert_eq!(sixel_rows(12, 20, 28, 40), 10);
+        // No room at all.
+        assert_eq!(sixel_rows(5, 20, 39, 40), 0);
     }
 
     #[test]
@@ -417,6 +459,35 @@ mod widget {
                 self.last_encode.set(Some(std::time::Instant::now()));
             } else if stale {
                 self.stale.set(true);
+            }
+            // Sixel: band-aligned rows, off the last screen row, or the
+            // terminal scrolls. Rows given up are cleared.
+            let area = if matches!(
+                state.as_ref().map(|p| p.protocol_type()),
+                Some(StatefulProtocolType::Sixel(_))
+            ) {
+                let rows = super::sixel_rows(
+                    area.height,
+                    picker.font_size().height,
+                    area.y,
+                    ctx.terminal_size.1,
+                );
+                for y in area.y + rows..area.bottom() {
+                    for x in area.left()..area.right() {
+                        if let Some(cell) = buf.cell_mut((x, y)) {
+                            cell.reset();
+                        }
+                    }
+                }
+                Rect {
+                    height: rows,
+                    ..area
+                }
+            } else {
+                area
+            };
+            if area.height == 0 {
+                return;
             }
             if let Some(proto) = state.as_mut() {
                 StatefulImage::default()
@@ -661,5 +732,27 @@ mod widget_tests {
         assert_eq!(default_max_fps(ProtocolType::Iterm2, true), Some(5.0));
         assert_eq!(default_max_fps(ProtocolType::Kitty, true), Some(30.0));
         assert_eq!(default_max_fps(ProtocolType::Halfblocks, true), None);
+    }
+
+    #[test]
+    fn sixel_picture_stops_above_the_last_screen_row() {
+        let mut ctx = ctx_with(ProtocolType::Sixel);
+        ctx.terminal_size = (4, 4);
+        let area = Rect::new(0, 0, 4, 4);
+        // 1:2 picture: as tall as whatever rows it is given.
+        let img = Image::from_rgba(4, 8, vec![90; 4 * 8 * 4]);
+        let mut buf = Buffer::empty(area);
+        img.render(&ctx, area, &mut buf);
+        assert!(buf.cell((0, 0)).unwrap().symbol().contains("\x1bP"));
+        assert_eq!(
+            buf.cell((1, 2)).unwrap().diff_option,
+            CellDiffOption::Skip,
+            "row 2 is picture"
+        );
+        assert_ne!(
+            buf.cell((1, 3)).unwrap().diff_option,
+            CellDiffOption::Skip,
+            "last row must stay text"
+        );
     }
 }

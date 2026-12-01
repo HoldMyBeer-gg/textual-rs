@@ -28,7 +28,11 @@ Real pixel images. Minor bump because `TerminalCaps` gained public fields.
 - Kitty frames are always zlib-compressed
 - The half-block stand-in under overlays uses the real cell size and clears the area, so it fills the widget and leaves no old pixels behind
 - The startup terminal-capabilities line prints after exit under `TEXTUAL_RS_DEBUG=1`, instead of on top of the app's first row in debug builds
+- Sixel pictures stop above the last screen row: a picture whose 6-pixel bands reached it moved the cursor below the screen after drawing, and Konsole scrolled
 - ratatui minimum is now 0.30.1
+
+### Fixed
+- Toasts expire by wall-clock time instead of counting 33 ms frames, so they no longer outlive their timeout when frames are slow; `ToastEntry::elapsed_ticks` is replaced by `shown_at`
 
 ## [0.5.0] - 2026-12-01
 
