@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-01
+
+### Fixed
+- A `:focus` rule can set a focused widget's border (`Input:focus { border: inner #8fa0d8; }`, also in descendant form). The border was repainted in a hardcoded accent green after the cascade, so no rule could change it; without such a rule the accent stays
+
 ## [0.6.3] - 2026-12-01
 
 ### Changed
