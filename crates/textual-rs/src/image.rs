@@ -235,6 +235,8 @@ mod tests {
 }
 
 #[cfg(feature = "images")]
+pub(crate) use widget::FrameImage;
+#[cfg(feature = "images")]
 pub use widget::Image;
 
 /// Kitty's Unicode placeholder character.
@@ -597,7 +599,7 @@ mod widget {
     /// overlay (command palette, menus) or a modal screen is showing, they
     /// draw as half blocks and return to pixels after.
     pub struct Image {
-        pixels: RefCell<RgbaImage>,
+        pixels: std::rc::Rc<RefCell<RgbaImage>>,
         state: RefCell<Option<StatefulProtocol>>,
         /// Half-block stand-in, used while something is drawn on top.
         covered_state: RefCell<Option<StatefulProtocol>>,
@@ -676,7 +678,7 @@ mod widget {
                 opaque: Cell::new(false),
                 last_sixel_area: Cell::new(None),
                 drawn: RefCell::new(Drawn::Cells),
-                pixels: RefCell::new(to_rgba(width, height, rgba)),
+                pixels: std::rc::Rc::new(RefCell::new(to_rgba(width, height, rgba))),
                 state: RefCell::new(None),
                 covered_state: RefCell::new(None),
                 stale: Cell::new(true),
@@ -725,6 +727,7 @@ mod widget {
         /// the bytes for the same result.
         fn render_kitty(
             &self,
+            ctx: &AppContext,
             picker: &Picker,
             area: Rect,
             buf: &mut Buffer,
@@ -768,6 +771,9 @@ mod widget {
                     grid: Rect::new(area.x, area.y, size.width, size.height),
                     prefix,
                 };
+                if let Some(record) = self.frame_record() {
+                    ctx.frame_images.borrow_mut().push(record);
+                }
             }
         }
 
@@ -788,76 +794,22 @@ mod widget {
         /// covered the picture's first cell. With half blocks the text
         /// already sits on the picture's colours and nothing changes.
         pub fn mend(&self, _ctx: &AppContext, _area: Rect, buf: &mut Buffer) {
-            let drawn = self.drawn.borrow().clone();
-            let Drawn::Kitty { grid, prefix } = drawn else {
-                return;
-            };
-            let ph = super::KITTY_PLACEHOLDER;
-            let marks = &super::KITTY_DIACRITICS;
-            let [id_extra, r, g, b] = self.kitty_id.to_be_bytes();
-            let id_fg = ratatui::style::Color::Rgb(r, g, b);
-            let mut transmit = (!prefix.is_empty()
-                && !buf
-                    .cell((grid.x, grid.y))
-                    .is_some_and(|c| c.symbol().starts_with(prefix.as_str())))
-            .then_some(prefix);
-            for y in grid.top()..grid.bottom() {
-                let row = (y - grid.y) as usize;
-                let mut in_run = false;
-                for x in grid.left()..grid.right() {
-                    let col = (x - grid.x) as usize;
-                    let Some(cell) = buf.cell_mut((x, y)) else {
-                        continue;
-                    };
-                    let is_placeholder = cell.symbol().contains(ph);
-                    if !is_placeholder {
-                        if cell.bg == ratatui::style::Color::Reset {
-                            cell.set_bg(self.average_colour(grid, x - grid.x, y - grid.y));
-                        }
-                        in_run = false;
-                        continue;
-                    }
-                    if !in_run && col > 0 || transmit.is_some() {
-                        let (Some(&rm), Some(&cm), Some(&im)) = (
-                            marks.get(row),
-                            marks.get(col),
-                            marks.get(usize::from(id_extra)),
-                        ) else {
-                            in_run = true;
-                            continue;
-                        };
-                        let mut symbol = transmit.take().unwrap_or_default();
-                        symbol.push(ph);
-                        symbol.extend([rm, cm, im]);
-                        cell.set_symbol(&symbol).set_fg(id_fg);
-                    }
-                    in_run = true;
-                }
+            if let Some(record) = self.frame_record() {
+                record.apply(buf);
             }
         }
 
-        /// Mean colour of the pixels under cell (`col`, `row`) of `grid`.
-        fn average_colour(&self, grid: Rect, col: u16, row: u16) -> ratatui::style::Color {
-            let px = self.pixels.borrow();
-            let (w, h) = px.dimensions();
-            let span = |i: u16, cells: u16, len: u32| {
-                let start = u32::from(i) * len / u32::from(cells.max(1));
-                let end = (u32::from(i + 1) * len / u32::from(cells.max(1))).max(start + 1);
-                start.min(len.saturating_sub(1))..end.min(len)
-            };
-            let (xs, ys) = (span(col, grid.width, w), span(row, grid.height, h));
-            let (mut sum, mut n) = ([0u64; 3], 0u64);
-            for y in ys {
-                for x in xs.clone() {
-                    let p = px.get_pixel(x, y).0;
-                    for c in 0..3 {
-                        sum[c] += u64::from(p[c]);
-                    }
-                    n += 1;
-                }
+        /// What this frame drew, if it needs mending after text.
+        fn frame_record(&self) -> Option<FrameImage> {
+            match &*self.drawn.borrow() {
+                Drawn::Kitty { grid, prefix } => Some(FrameImage {
+                    grid: *grid,
+                    prefix: prefix.clone(),
+                    kitty_id: self.kitty_id,
+                    pixels: self.pixels.clone(),
+                }),
+                _ => None,
             }
-            let n = n.max(1);
-            ratatui::style::Color::Rgb((sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8)
         }
 
         /// Current picture size in pixels.
@@ -955,7 +907,7 @@ mod widget {
             };
             if picker.protocol_type() == ProtocolType::Kitty {
                 drop(state);
-                self.render_kitty(picker, area, buf, stale, too_soon);
+                self.render_kitty(ctx, picker, area, buf, stale, too_soon);
                 return;
             }
             // Sixel: band-aligned rows, off the last screen row, or the
@@ -1041,6 +993,110 @@ mod widget {
                 cell.set_symbol(&rest);
             }
         }
+    }
+
+    /// A Kitty picture drawn this frame, kept so text drawn over it can be
+    /// repaired after the whole frame (see [`Image::mend`]).
+    #[derive(Clone)]
+    pub(crate) struct FrameImage {
+        grid: Rect,
+        prefix: String,
+        kitty_id: u32,
+        pixels: std::rc::Rc<RefCell<RgbaImage>>,
+    }
+
+    impl FrameImage {
+        /// Fill text cells with the colour under them, restart the
+        /// placeholder run after each break, and move the transmit if text
+        /// covered it. Safe to apply more than once.
+        pub(crate) fn apply(&self, buf: &mut Buffer) {
+            let ph = super::KITTY_PLACEHOLDER;
+            let marks = &super::KITTY_DIACRITICS;
+            let grid = self.grid.intersection(buf.area);
+            let [id_extra, r, g, b] = self.kitty_id.to_be_bytes();
+            let id_fg = ratatui::style::Color::Rgb(r, g, b);
+            // The transmit must reach the terminal once per frame it was
+            // made: if text took its cell and no other cell carries it yet,
+            // it moves to the first placeholder left.
+            let carried = |buf: &Buffer| {
+                (grid.top()..grid.bottom()).any(|y| {
+                    (grid.left()..grid.right()).any(|x| {
+                        buf.cell((x, y)).is_some_and(|c| {
+                            c.symbol().starts_with(self.prefix.as_str()) && c.symbol().contains(ph)
+                        })
+                    })
+                })
+            };
+            let mut transmit =
+                (!self.prefix.is_empty() && !carried(buf)).then(|| self.prefix.clone());
+            let pixels = self.pixels.borrow();
+            for y in grid.top()..grid.bottom() {
+                let row = usize::from(y - self.grid.y);
+                let mut in_run = false;
+                for x in grid.left()..grid.right() {
+                    let col = usize::from(x - self.grid.x);
+                    let Some(cell) = buf.cell_mut((x, y)) else {
+                        continue;
+                    };
+                    if !cell.symbol().contains(ph) {
+                        if cell.bg == ratatui::style::Color::Reset {
+                            cell.set_bg(average_colour(
+                                &pixels,
+                                self.grid,
+                                x - self.grid.x,
+                                y - self.grid.y,
+                            ));
+                        }
+                        in_run = false;
+                        continue;
+                    }
+                    if (!in_run && col > 0) || transmit.is_some() {
+                        if let (Some(&rm), Some(&cm), Some(&im)) = (
+                            marks.get(row),
+                            marks.get(col),
+                            marks.get(usize::from(id_extra)),
+                        ) {
+                            // Keep anything the cell already carries before its
+                            // placeholder (a transmit moved here earlier).
+                            let carried_here = {
+                                let sym = cell.symbol();
+                                sym[..sym.find(ph).unwrap_or(0)].to_string()
+                            };
+                            let mut symbol = transmit.take().unwrap_or(carried_here);
+                            symbol.push(ph);
+                            symbol.extend([rm, cm, im]);
+                            cell.set_symbol(&symbol).set_fg(id_fg);
+                        }
+                    }
+                    in_run = true;
+                }
+            }
+        }
+    }
+
+    /// Mean colour of the pixels under cell (`col`, `row`) of a picture
+    /// shown over `grid`.
+    fn average_colour(px: &RgbaImage, grid: Rect, col: u16, row: u16) -> ratatui::style::Color {
+        let (w, h) = px.dimensions();
+        let span = |i: u16, cells: u16, len: u32| {
+            let cells = u32::from(cells.max(1));
+            let start = (u32::from(i) * len / cells).min(len.saturating_sub(1));
+            let end = (u32::from(i + 1) * len / cells).clamp(start + 1, len.max(1));
+            start..end
+        };
+        let (xs, ys) = (span(col, grid.width, w), span(row, grid.height, h));
+        let (mut sum, mut n) = ([0u64; 3], 0u64);
+        for y in ys {
+            for x in xs.clone() {
+                let p = px.get_pixel(x, y).0;
+                for c in 0..3 {
+                    sum[c] += u64::from(p[c]);
+                }
+                n += 1;
+            }
+        }
+        let n = n.max(1);
+        ratatui::style::Color::Rgb((sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8)
     }
 
     /// ratatui-image 11 transmits Kitty pictures for Unicode placeholders
@@ -1485,5 +1541,20 @@ mod widget_tests {
         assert!(next.contains("a=T"), "transmit lost with the first cell");
         assert!(next.contains("c=6,r=2"), "placement size lost");
         assert_eq!(marks(&next).len(), 4, "and it starts the row in full form");
+    }
+
+    #[test]
+    fn mending_twice_sends_the_transmit_once() {
+        let (ctx, img, area) = kitty_scene();
+        let mut buf = Buffer::empty(area);
+        img.render(&ctx, area, &mut buf);
+        buf.set_string(0, 0, "N", ratatui::style::Style::default());
+        img.mend(&ctx, area, &mut buf);
+        img.mend(&ctx, area, &mut buf); // the framework's post-pass, after a manual call
+        let transmits: usize = (0..2)
+            .flat_map(|y| (0..6).map(move |x| (x, y)))
+            .map(|p| buf.cell(p).unwrap().symbol().matches("a=T").count())
+            .sum();
+        assert_eq!(transmits, 1);
     }
 }

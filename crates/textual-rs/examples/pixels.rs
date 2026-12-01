@@ -7,7 +7,7 @@
 //!
 //!     TEXTUAL_IMAGE_PROTOCOL=sixel cargo run --example pixels --features images
 //!
-//! A line of text sits on the picture: drawn after it, then `Image::mend`.
+//! A line of text sits on the picture: drawn after it, the app mends the rest.
 //!
 //! Keys: t shows a toast (pictures drop to half blocks while it is up),
 //! space pauses, q quits.
@@ -109,7 +109,8 @@ impl Widget for Plasma {
         }
         self.image.render(ctx, picture, buf);
 
-        // Text over the picture: draw it, then let the Image mend around it.
+        // Text over the picture: just draw it. After the frame, the app
+        // repairs the picture around it (see Image::mend).
         let label = " textual-rs: pixels with text on top ";
         let x = picture.x + picture.width.saturating_sub(label.len() as u16) / 2;
         let y = picture.y + picture.height / 2;
@@ -119,7 +120,6 @@ impl Widget for Plasma {
             label,
             Style::default().fg(ratatui::style::Color::White),
         );
-        self.image.mend(ctx, picture, buf);
     }
 }
 

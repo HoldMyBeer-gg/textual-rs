@@ -68,6 +68,10 @@ pub struct AppContext {
     /// Terminal size as (columns, rows), updated before each cascade.
     /// `@media` queries are evaluated against it.
     pub terminal_size: (u16, u16),
+    /// Kitty pictures drawn this frame, repaired after the frame so text
+    /// drawn over them sits on the picture (only with the `images` feature).
+    #[cfg(feature = "images")]
+    pub(crate) frame_images: RefCell<Vec<crate::image::FrameImage>>,
     /// Image encoder chosen at startup (only with the `images` feature).
     #[cfg(feature = "images")]
     pub(crate) image_picker: Option<ratatui_image::picker::Picker>,
@@ -164,6 +168,8 @@ impl AppContext {
             terminal_size: (80, 24),
             #[cfg(feature = "images")]
             image_picker: None,
+            #[cfg(feature = "images")]
+            frame_images: RefCell::new(Vec::new()),
             focus_border_styled: SecondaryMap::new(),
             runtime_classes: RefCell::new(SecondaryMap::new()),
             classes_changed: Cell::new(false),

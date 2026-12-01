@@ -898,6 +898,19 @@ Some terminals get special handling. Konsole and WezTerm are refused Kitty and S
 
 Kitty frames are zlib-compressed and keep one image id per `Image`, so new frames replace the old one in the terminal.
 
+### Text over a picture
+
+Draw the picture, then the text, in the same `render`:
+
+```rust
+fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
+    self.sky.render(ctx, area, buf);
+    buf.set_string(area.x + 2, area.y + 1, "21°  light rain", style);
+}
+```
+
+With half blocks the text sits on the picture's colours. With Kitty a cell can show text or pixels, not both, so each text cell is a hole in the picture: after the frame the app gives it the average colour of the pixels it covers (unless your text set its own background), and restarts the picture after the text so the rest of the row keeps drawing. `Image::mend` does the same by hand, for rendering outside the app. Sixel and iTerm2 don't support text on a picture yet: text there is hidden under it.
+
 ### Overlays
 
 Pixel pictures don't mix with text drawn on top of them, so while a toast, the command palette, a context menu or a modal screen is showing, they draw as half blocks and return to pixels after.
