@@ -142,8 +142,7 @@ impl Widget for FullScreenPic {
     }
     fn compose(&self) -> Vec<Box<dyn Widget>> {
         // 40x12 cells of 10x20 pixels is 400x240: a 5:3 picture fills it.
-        let px: Vec<u8> = std::iter::repeat([0u8, 128, 0, 255])
-            .take(50 * 30)
+        let px: Vec<u8> = std::iter::repeat_n([0u8, 128, 0, 255], 50 * 30)
             .flatten()
             .collect();
         vec![Box::new(Image::from_rgba(50, 30, px))]
