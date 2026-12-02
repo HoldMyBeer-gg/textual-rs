@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-02
+
+### Fixed
+- Kitty pictures stopped at 297 columns, the length of Kitty's row and column diacritic table, leaving the rest of a wide picture blank (a full-width banner at a very small font). Columns past 297 now carry on as bare placeholders. Text drawn over such a picture past column 297 can't restart the run after it, so the rest of that row shows the picture's colour instead
+
 ## [0.7.4] - 2026-12-02
 
 ### Added

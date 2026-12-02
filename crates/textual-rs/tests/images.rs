@@ -345,3 +345,98 @@ fn framework_mends_text_over_a_kitty_picture() {
     // The text cell got the picture's colour behind it.
     assert_eq!(buf.cell((1, 0)).unwrap().bg, Color::Rgb(200, 200, 200));
 }
+
+/// A banner 320 columns wide: more than Kitty's 297 row/column diacritics.
+struct WideBanner;
+impl Widget for WideBanner {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "WideBanner"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        // 10x20 px cells: 320 x 2 cells is 3200 x 40 px, an 80:1 picture.
+        let px = [RED; 320 * 4].concat();
+        vec![Box::new(Image::from_rgba(320, 4, px))]
+    }
+}
+
+#[test]
+fn kitty_picture_wider_than_297_columns_reaches_its_edge() {
+    let _env = env_lock();
+    std::env::remove_var(textual_rs::image::PROTOCOL_ENV);
+    let app = TestApp::from_app(
+        330,
+        4,
+        App::new(|| Box::new(WideBanner))
+            .with_css("WideBanner { layout-direction: vertical; } Image { width: 320; height: 2; }")
+            .with_image_protocol(ImageProtocol::Kitty),
+    );
+    let buf = app.buffer();
+    for y in 0..2 {
+        for x in [0, 296, 297, 319] {
+            assert!(
+                buf.cell((x, y)).unwrap().symbol().contains('\u{10EEEE}'),
+                "no placeholder at ({x}, {y})"
+            );
+        }
+        // Past the picture: nothing.
+        assert!(!buf.cell((320, y)).unwrap().symbol().contains('\u{10EEEE}'));
+    }
+}
+
+/// The wide banner with a reading drawn at column 300, past the diacritics.
+struct WideSky(Image);
+impl Widget for WideSky {
+    fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
+        self.0.render(ctx, area, buf);
+        buf.set_string(area.x + 300, area.y, "21", ratatui::style::Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Sky"
+    }
+    fn on_mount(&self, id: textual_rs::WidgetId) {
+        self.0.on_mount(id);
+    }
+}
+
+struct WideSkyScreen;
+impl Widget for WideSkyScreen {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "WideSkyScreen"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        let px = [RED; 320 * 4].concat();
+        vec![Box::new(WideSky(Image::from_rgba(320, 4, px)))]
+    }
+}
+
+#[test]
+fn text_past_column_297_leaves_the_rest_of_the_row_in_colour() {
+    let _env = env_lock();
+    std::env::remove_var(textual_rs::image::PROTOCOL_ENV);
+    let app = TestApp::from_app(
+        320,
+        2,
+        App::new(|| Box::new(WideSkyScreen))
+            .with_css(
+                "WideSkyScreen { layout-direction: vertical; } Sky { width: 320; height: 2; }",
+            )
+            .with_image_protocol(ImageProtocol::Kitty),
+    );
+    let buf = app.buffer();
+    assert_eq!(buf.cell((300, 0)).unwrap().symbol(), "2");
+    // A placeholder after the text can't say which column it is (no
+    // diacritic that far), and a bare one would continue from the text. So
+    // the rest of the row shows the picture's colour instead.
+    for x in 302..320 {
+        let cell = buf.cell((x, 0)).unwrap();
+        assert!(
+            !cell.symbol().contains('\u{10EEEE}'),
+            "stray placeholder at {x}"
+        );
+        assert_eq!(cell.bg, Color::Rgb(255, 0, 0), "colour at {x}");
+    }
+    // The row below has no text and stays pixels to the end.
+    assert!(buf.cell((319, 1)).unwrap().symbol().contains('\u{10EEEE}'));
+}

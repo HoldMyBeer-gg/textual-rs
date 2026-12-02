@@ -1061,6 +1061,7 @@ mod widget {
             if let Some((_, proto)) = kitty.as_ref() {
                 ratatui_image::Image::new(proto).render(area, buf);
                 let size = proto.size();
+                extend_kitty_rows(buf, area, size.width, size.height, self.kitty_id);
                 add_kitty_placement_size(buf, area, size.width, size.height);
                 let prefix = buf
                     .cell((area.x, area.y))
@@ -1517,6 +1518,26 @@ mod widget {
         }
     }
 
+    /// ratatui-image draws at most 297 columns, the length of Kitty's
+    /// diacritic table. Past that, a bare placeholder carries on the row: it
+    /// takes its row and image from the cell to its left, one column on.
+    fn extend_kitty_rows(buf: &mut Buffer, area: Rect, width: u16, height: u16, kitty_id: u32) {
+        let first = super::KITTY_DIACRITICS.len() as u16;
+        let [_, r, g, b] = kitty_id.to_be_bytes();
+        let id_fg = ratatui::style::Color::Rgb(r, g, b);
+        let mut bare = [0u8; 4];
+        let bare = super::KITTY_PLACEHOLDER.encode_utf8(&mut bare);
+        for y in area.top()..area.top() + height.min(area.height) {
+            for x in first..width.min(area.width) {
+                if let Some(cell) = buf.cell_mut((area.x + x, y)) {
+                    cell.set_symbol(bare)
+                        .set_fg(id_fg)
+                        .set_diff_option(CellDiffOption::ForcedWidth(std::num::NonZeroU16::MIN));
+                }
+            }
+        }
+    }
+
     /// Kitty: fill text cells with the colour under them, restart the
     /// placeholder run after each break, and move the transmit if text
     /// covered it.
@@ -1543,12 +1564,26 @@ mod widget {
             for y in grid.top()..grid.bottom() {
                 let row = usize::from(y - grid0.y);
                 let mut in_run = false;
+                // Past the diacritic table a broken run can't restart: the
+                // rest of the row shows the picture's colour instead.
+                let mut unencodable = false;
                 for x in grid.left()..grid.right() {
                     let col = usize::from(x - grid0.x);
                     let Some(cell) = buf.cell_mut((x, y)) else {
                         continue;
                     };
-                    if !cell.symbol().contains(ph) {
+                    let placeholder = cell.symbol().contains(ph);
+                    if placeholder && (unencodable || (!in_run && col >= marks.len())) {
+                        unencodable = true;
+                        cell.set_symbol(" ").set_bg(average_colour(
+                            pixels,
+                            grid0,
+                            x - grid0.x,
+                            y - grid0.y,
+                        ));
+                        continue;
+                    }
+                    if !placeholder {
                         if cell.bg == ratatui::style::Color::Reset {
                             cell.set_bg(average_colour(pixels, grid0, x - grid0.x, y - grid0.y));
                         }
