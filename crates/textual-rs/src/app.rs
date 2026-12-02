@@ -290,6 +290,11 @@ impl App {
         let distrusted = ["KONSOLE_VERSION", "WEZTERM_EXECUTABLE"]
             .iter()
             .any(|v| std::env::var(v).is_ok_and(|s| !s.is_empty()));
+        // Konsole 26.04 and newer draws Sixel well; older ones don't.
+        let konsole_sixel = crate::image::konsole_draws_sixel(
+            std::env::var("KONSOLE_VERSION").ok().as_deref(),
+            base.tmux_detected(),
+        );
         // ratatui-image trusts KONSOLE_VERSION / WEZTERM_EXECUTABLE, which go
         // stale in tmux. If the attached terminal is really Kitty, use Kitty.
         let (term, client) = crate::image::attached_terminal_names();
@@ -298,6 +303,7 @@ impl App {
         let chosen = crate::image::choose_protocol(
             &replies,
             distrusted,
+            konsole_sixel,
             base.protocol_type(),
             attached_kitty,
         );
