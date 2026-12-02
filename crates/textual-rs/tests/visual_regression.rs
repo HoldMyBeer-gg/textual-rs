@@ -225,7 +225,7 @@ fn padding_shifts_content_correctly() {
 // ============================================================================
 
 #[test]
-fn tall_border_uses_half_block_chars() {
+fn tall_border_uses_textual_block_chars() {
     struct TallScreen;
     impl Widget for TallScreen {
         fn widget_type_name(&self) -> &'static str {
@@ -241,11 +241,11 @@ fn tall_border_uses_half_block_chars() {
     let app = TestApp::new_styled(12, 6, css, || Box::new(TallScreen));
     let buf = app.buffer();
 
-    // Tall border chars: top = ▀, bottom = ▄, left = ▐, right = ▌
+    // Textual's tall: top = ▔, bottom = ▁, left = ▊, right = ▎
     let top_row = row_text(buf, 0);
     assert!(
-        top_row.contains('▀'),
-        "Top edge should contain ▀, got: {:?}",
+        top_row.contains('▔'),
+        "Top edge should contain ▔, got: {:?}",
         top_row.trim_end()
     );
 
@@ -253,27 +253,27 @@ fn tall_border_uses_half_block_chars() {
     let mut found_bottom = false;
     for y in 1..6u16 {
         let text = row_text(buf, y);
-        if text.contains('▄') {
+        if text.contains('▁') {
             found_bottom = true;
             break;
         }
     }
-    assert!(found_bottom, "Bottom edge should contain ▄");
+    assert!(found_bottom, "Bottom edge should contain ▁");
 
     // Side edges
     let mut found_left = false;
     let mut found_right = false;
     for y in 1..5u16 {
         let text = row_text(buf, y);
-        if text.contains('▐') {
+        if text.contains('▊') {
             found_left = true;
         }
-        if text.contains('▌') {
+        if text.contains('▎') {
             found_right = true;
         }
     }
-    assert!(found_left, "Left edge should contain ▐");
-    assert!(found_right, "Right edge should contain ▌");
+    assert!(found_left, "Left edge should contain ▊");
+    assert!(found_right, "Right edge should contain ▎");
 }
 
 #[test]

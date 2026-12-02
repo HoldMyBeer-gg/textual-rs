@@ -53,7 +53,7 @@ LayoutPane {
 
 LayoutPanel {
     layout-direction: vertical;
-    border: inner;
+    border: mcgugan-box;
     flex-grow: 1;
     min-height: 7;
     background: $panel;
@@ -68,7 +68,7 @@ InteractivePane {
 /* --- Buttons --- */
 
 Button {
-    border: inner;
+    border: mcgugan-box;
     min-width: 16;
     height: 3;
     color: $foreground;
@@ -132,7 +132,7 @@ Sparkline {
 /* --- Data widgets --- */
 
 DataTable {
-    border: inner;
+    border: mcgugan-box;
     min-height: 8;
     color: $foreground;
     background: $panel;

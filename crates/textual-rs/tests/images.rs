@@ -440,3 +440,27 @@ fn text_past_column_297_leaves_the_rest_of_the_row_in_colour() {
     // The row below has no text and stays pixels to the end.
     assert!(buf.cell((319, 1)).unwrap().symbol().contains('\u{10EEEE}'));
 }
+
+#[test]
+fn text_over_a_sixel_picture_on_a_painted_screen_gets_the_picture_colour() {
+    // The screen is painted ($background), so the cells under the picture
+    // aren't the terminal default. Text that sets no background of its own
+    // must still sit on the picture's colour, not on a box of the screen's.
+    // (Three rows: Sixel keeps off the screen's last row.)
+    let _env = env_lock();
+    std::env::remove_var(textual_rs::image::PROTOCOL_ENV);
+    let app = TestApp::from_app(
+        6,
+        3,
+        App::new(|| Box::new(SkyScreen))
+            .with_css("SkyScreen { layout-direction: vertical; } Sky { width: 6; height: 1; }")
+            .with_image_protocol(ImageProtocol::Sixel),
+    );
+    let cell = app.buffer().cell((1, 0)).unwrap();
+    assert_eq!(cell.symbol(), "2");
+    let Color::Rgb(r, g, b) = cell.bg else {
+        panic!("expected RGB, got {:?}", cell.bg)
+    };
+    // 200, give or take the one-level nudge that resends text.
+    assert!(r >= 199 && g >= 199 && b >= 199, "bg {:?}", cell.bg);
+}

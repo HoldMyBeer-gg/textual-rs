@@ -4,7 +4,6 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
-use ratatui::symbols::border;
 
 use super::types::{BorderStyle, ComputedStyle, TcssColor};
 
@@ -59,217 +58,220 @@ pub fn fill_background(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) {
     }
 }
 
-/// Border character set for each border style.
-struct BorderChars {
-    top_left: &'static str,
-    top_right: &'static str,
-    bottom_left: &'static str,
-    bottom_right: &'static str,
-    horizontal: &'static str,
-    vertical: &'static str,
+/// Python Textual's `BORDER_CHARS` and `BORDER_LOCATIONS` for a style
+/// (textual/_border.py): the characters for the top, middle and bottom rows
+/// (left, middle, right), and for each, whose colours it uses:
+///
+/// - 0: border colour on the widget's background
+/// - 1: border colour on the parent's background
+/// - 2: the parent's background in front of the border colour
+/// - 3: the widget's background in front of the border colour
+type BorderTable = ([[&'static str; 3]; 3], [[u8; 3]; 3]);
+
+fn textual_border(style: BorderStyle) -> Option<BorderTable> {
+    const ON_WIDGET: [[u8; 3]; 3] = [[0; 3]; 3];
+    const ON_PARENT: [[u8; 3]; 3] = [[1; 3]; 3];
+    const SIDE_BARS: [[u8; 3]; 3] = [[2, 0, 1]; 3];
+    const WIDE: [[u8; 3]; 3] = [[1, 1, 1], [0, 1, 3], [1, 1, 1]];
+    let blank = [[" "; 3]; 3];
+    Some(match style {
+        BorderStyle::None | BorderStyle::McguganBox => return None,
+        BorderStyle::Blank | BorderStyle::Hidden => (blank, ON_WIDGET),
+        BorderStyle::Ascii => (
+            [["+", "-", "+"], ["|", " ", "|"], ["+", "-", "+"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Rounded => (
+            [["╭", "─", "╮"], ["│", " ", "│"], ["╰", "─", "╯"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Solid => (
+            [["┌", "─", "┐"], ["│", " ", "│"], ["└", "─", "┘"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Double => (
+            [["╔", "═", "╗"], ["║", " ", "║"], ["╚", "═", "╝"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Dashed => (
+            [["┏", "╍", "┓"], ["╏", " ", "╏"], ["┗", "╍", "┛"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Heavy => (
+            [["┏", "━", "┓"], ["┃", " ", "┃"], ["┗", "━", "┛"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Inner => (
+            [["▗", "▄", "▖"], ["▐", " ", "▌"], ["▝", "▀", "▘"]],
+            ON_PARENT,
+        ),
+        BorderStyle::Outer => (
+            [["▛", "▀", "▜"], ["▌", " ", "▐"], ["▙", "▄", "▟"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Thick => (
+            [["█", "▀", "█"], ["█", " ", "█"], ["█", "▄", "█"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Block => (
+            [["▄", "▄", "▄"], ["█", " ", "█"], ["▀", "▀", "▀"]],
+            [[1, 1, 1], [0, 0, 0], [1, 1, 1]],
+        ),
+        BorderStyle::Hkey => (
+            [["▔", "▔", "▔"], [" ", " ", " "], ["▁", "▁", "▁"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Vkey => (
+            [["▏", " ", "▕"], ["▏", " ", "▕"], ["▏", " ", "▕"]],
+            ON_WIDGET,
+        ),
+        BorderStyle::Tall => (
+            [["▊", "▔", "▎"], ["▊", " ", "▎"], ["▊", "▁", "▎"]],
+            SIDE_BARS,
+        ),
+        BorderStyle::Panel => (
+            [["▊", "█", "▎"], ["▊", " ", "▎"], ["▊", "▁", "▎"]],
+            SIDE_BARS,
+        ),
+        BorderStyle::Tab | BorderStyle::Wide => {
+            ([["▁", "▁", "▁"], ["▎", " ", "▊"], ["▔", "▔", "▔"]], WIDE)
+        }
+    })
 }
 
-fn border_chars(style: &BorderStyle) -> Option<BorderChars> {
-    match style {
-        BorderStyle::None => None,
-        BorderStyle::Solid => Some(BorderChars {
-            top_left: border::PLAIN.top_left,
-            top_right: border::PLAIN.top_right,
-            bottom_left: border::PLAIN.bottom_left,
-            bottom_right: border::PLAIN.bottom_right,
-            horizontal: border::PLAIN.horizontal_top,
-            vertical: border::PLAIN.vertical_left,
-        }),
-        BorderStyle::Rounded => Some(BorderChars {
-            top_left: "╭",
-            top_right: "╮",
-            bottom_left: "╰",
-            bottom_right: "╯",
-            horizontal: "─",
-            vertical: "│",
-        }),
-        BorderStyle::Heavy => Some(BorderChars {
-            top_left: "┏",
-            top_right: "┓",
-            bottom_left: "┗",
-            bottom_right: "┛",
-            horizontal: "━",
-            vertical: "┃",
-        }),
-        BorderStyle::Double => Some(BorderChars {
-            top_left: "╔",
-            top_right: "╗",
-            bottom_left: "╚",
-            bottom_right: "╝",
-            horizontal: "═",
-            vertical: "║",
-        }),
-        BorderStyle::Ascii => Some(BorderChars {
-            top_left: "+",
-            top_right: "+",
-            bottom_left: "+",
-            bottom_right: "+",
-            horizontal: "-",
-            vertical: "|",
-        }),
-        BorderStyle::Tall => None, // Tall uses custom rendering in draw_tall_border
-        BorderStyle::McguganBox => None, // McGugan uses custom rendering
-    }
+/// Whether a border needs block characters, which a terminal without
+/// Unicode can't show; those fall back to ASCII.
+fn needs_unicode_blocks(style: BorderStyle) -> bool {
+    !matches!(
+        style,
+        BorderStyle::None
+            | BorderStyle::Ascii
+            | BorderStyle::Blank
+            | BorderStyle::Hidden
+            | BorderStyle::Solid
+            | BorderStyle::Rounded
+            | BorderStyle::Heavy
+            | BorderStyle::Double
+    )
 }
 
 /// Draw a border around the area using the ComputedStyle's border and color settings.
 /// Returns the inner content area (shrunk by 1 on each bordered side).
 ///
-/// When `unicode` is false, Tall and McGugan borders degrade to ASCII (+--|).
-/// Pass `true` to get the full visual fidelity (default for most terminals).
+/// Borders that need block characters degrade to ASCII (+--|) when
+/// `unicode` is false; see [`draw_border_with_caps`].
 pub fn draw_border(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect {
     draw_border_with_caps(cs, area, buf, true)
 }
 
-/// Draw a border with explicit unicode capability flag.
-/// Tall and McGugan borders fall back to ASCII when `unicode` is false.
+/// Draw a border with explicit unicode capability flag. The parent's colour
+/// for each border cell is whatever is in the buffer there now.
 pub fn draw_border_with_caps(
     cs: &ComputedStyle,
     area: Rect,
     buf: &mut Buffer,
     unicode: bool,
 ) -> Rect {
-    // Tall and McGugan require unicode half-block/eighth-block chars.
-    // Fall back to ASCII border on non-unicode terminals.
-    if cs.border == BorderStyle::Tall {
-        if unicode {
-            return draw_tall_border(cs, area, buf);
-        } else {
-            return draw_ascii_border(cs, area, buf);
+    let outer = BackgroundSnapshot::take(buf, area);
+    draw_border_on(cs, area, buf, unicode, &outer)
+}
+
+/// The background colours under an area, read before a widget paints over
+/// them, so its border can stand on its parent's colour.
+struct BackgroundSnapshot {
+    area: Rect,
+    colours: Vec<Color>,
+}
+
+impl BackgroundSnapshot {
+    fn take(buf: &Buffer, area: Rect) -> Self {
+        let area = area.intersection(buf.area);
+        let colours = area
+            .rows()
+            .flat_map(|row| row.columns())
+            .map(|p| buf.cell((p.x, p.y)).map(|c| c.bg).unwrap_or(Color::Reset))
+            .collect();
+        BackgroundSnapshot { area, colours }
+    }
+
+    fn at(&self, x: u16, y: u16) -> Color {
+        if !self.area.contains(ratatui::layout::Position::new(x, y)) {
+            return Color::Reset;
         }
-    }
-
-    if cs.border == BorderStyle::McguganBox {
-        if unicode {
-            return draw_mcgugan_border(cs, area, buf);
-        } else {
-            return draw_ascii_border(cs, area, buf);
-        }
-    }
-
-    let chars = match border_chars(&cs.border) {
-        Some(c) => c,
-        None => return area,
-    };
-
-    if area.width < 2 || area.height < 2 {
-        return area;
-    }
-
-    let border_style = {
-        let mut s = Style::default();
-        // Border uses the foreground color
-        if let Some(fg) = to_ratatui_color(&cs.color) {
-            s = s.fg(fg);
-        }
-        if let Some(bg) = to_ratatui_color(&cs.background) {
-            s = s.bg(bg);
-        }
-        s
-    };
-
-    let x1 = area.x;
-    let y1 = area.y;
-    let x2 = area.x + area.width - 1;
-    let y2 = area.y + area.height - 1;
-
-    // Corners
-    buf.set_string(x1, y1, chars.top_left, border_style);
-    buf.set_string(x2, y1, chars.top_right, border_style);
-    buf.set_string(x1, y2, chars.bottom_left, border_style);
-    buf.set_string(x2, y2, chars.bottom_right, border_style);
-
-    // Top and bottom edges
-    for x in (x1 + 1)..x2 {
-        buf.set_string(x, y1, chars.horizontal, border_style);
-        buf.set_string(x, y2, chars.horizontal, border_style);
-    }
-
-    // Left and right edges
-    for y in (y1 + 1)..y2 {
-        buf.set_string(x1, y, chars.vertical, border_style);
-        buf.set_string(x2, y, chars.vertical, border_style);
-    }
-
-    // Border title (rendered on top edge after top-left corner)
-    if let Some(ref title) = cs.border_title {
-        let max_len = (area.width as usize).saturating_sub(4); // leave room for corners + padding
-        let display: String = title.chars().take(max_len).collect();
-        if !display.is_empty() {
-            let title_style = {
-                let mut s = Style::default();
-                if let Some(fg) = to_ratatui_color(&cs.color) {
-                    s = s.fg(fg);
-                }
-                if let Some(bg) = to_ratatui_color(&cs.background) {
-                    s = s.bg(bg);
-                }
-                s.add_modifier(ratatui::style::Modifier::BOLD)
-            };
-            buf.set_string(x1 + 2, y1, format!(" {} ", display), title_style);
-        }
-    }
-
-    // Return inner area
-    Rect {
-        x: x1 + 1,
-        y: y1 + 1,
-        width: area.width.saturating_sub(2),
-        height: area.height.saturating_sub(2),
+        let i = usize::from(y - self.area.y) * usize::from(self.area.width)
+            + usize::from(x - self.area.x);
+        self.colours[i]
     }
 }
 
-/// Draw a tall border using half-block characters (▀▄▐▌) — the signature Textual look.
-/// Top edge uses ▀ (upper half), bottom uses ▄ (lower half), left uses ▐, right uses ▌.
-/// This creates thin, elegant frames that feel web-like rather than DOS-like.
-fn draw_tall_border(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect {
-    if area.width < 2 || area.height < 2 {
+fn draw_border_on(
+    cs: &ComputedStyle,
+    area: Rect,
+    buf: &mut Buffer,
+    unicode: bool,
+    outer: &BackgroundSnapshot,
+) -> Rect {
+    if cs.border == BorderStyle::None || area.width < 2 || area.height < 2 {
         return area;
     }
-
-    // Border color from foreground; background blends behind the half-blocks
-    let fg = to_ratatui_color(&cs.color).unwrap_or(Color::White);
-    let bg = to_ratatui_color(&cs.background).unwrap_or(Color::Reset);
-
-    let x1 = area.x;
-    let y1 = area.y;
-    let x2 = area.x + area.width - 1;
-    let y2 = area.y + area.height - 1;
-
-    // Use interior bg so the non-border half of each border cell blends with content.
-    let interior_bg = bg;
-
-    // Top edge: ▀ — top half = border color (fg), bottom half = interior bg
-    let top_style = Style::default().fg(fg).bg(interior_bg);
-    for x in x1..=x2 {
-        buf.set_string(x, y1, "▀", top_style);
+    let style = if !unicode && needs_unicode_blocks(cs.border) {
+        BorderStyle::Ascii
+    } else {
+        cs.border
+    };
+    if style == BorderStyle::McguganBox {
+        return draw_mcgugan_border(cs, area, buf);
+    }
+    let Some((chars, locations)) = textual_border(style) else {
+        return area;
+    };
+    let border = to_ratatui_color(&cs.border_color.unwrap_or(cs.color)).unwrap_or(Color::White);
+    let widget_bg = to_ratatui_color(&cs.background);
+    let (x1, y1) = (area.x, area.y);
+    let (x2, y2) = (area.right() - 1, area.bottom() - 1);
+    let edge = |v: u16, lo: u16, hi: u16| {
+        if v == lo {
+            0
+        } else if v == hi {
+            2
+        } else {
+            1
+        }
+    };
+    for y in y1..=y2 {
+        let row = edge(y, y1, y2);
+        for x in x1..=x2 {
+            let col = edge(x, x1, x2);
+            if row == 1 && col == 1 {
+                continue;
+            }
+            let parent = outer.at(x, y);
+            let inside = widget_bg.unwrap_or(parent);
+            let (fg, bg) = match locations[row][col] {
+                0 => (border, inside),
+                1 => (border, parent),
+                2 => (parent, border),
+                _ => (inside, border),
+            };
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_symbol(chars[row][col]).set_fg(fg).set_bg(bg);
+            }
+        }
     }
 
-    // Bottom edge: ▄ — bottom half = border color (fg), top half = interior bg
-    let bottom_style = Style::default().fg(fg).bg(interior_bg);
-    for x in x1..=x2 {
-        buf.set_string(x, y2, "▄", bottom_style);
-    }
-
-    // Left/right edges: fg=border_color, bg=interior_bg
-    let side_style = Style::default().fg(fg).bg(interior_bg);
-    for y in (y1 + 1)..y2 {
-        buf.set_string(x1, y, "▐", side_style);
-    }
-    for y in (y1 + 1)..y2 {
-        buf.set_string(x2, y, "▌", side_style);
-    }
-
-    // Border title on top edge
+    // Border title on the top edge, in the colours of the top row (reversed
+    // where the top row is solid, as Textual does for `panel`).
     if let Some(ref title) = cs.border_title {
         let max_len = (area.width as usize).saturating_sub(4);
         let display: String = title.chars().take(max_len).collect();
         if !display.is_empty() {
+            let parent = outer.at(x1 + 1, y1);
+            let inside = widget_bg.unwrap_or(parent);
+            let (fg, bg) = match (style, locations[0][1]) {
+                (BorderStyle::Panel, _) => (inside, border),
+                (_, 1) => (border, parent),
+                _ => (border, inside),
+            };
             let title_style = Style::default()
                 .fg(fg)
                 .bg(bg)
@@ -278,7 +280,6 @@ fn draw_tall_border(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect {
         }
     }
 
-    // Inner content area
     Rect {
         x: x1 + 1,
         y: y1 + 1,
@@ -294,7 +295,8 @@ fn draw_mcgugan_border(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect
         return area;
     }
 
-    let border_color = to_ratatui_color(&cs.color).unwrap_or(Color::White);
+    let border_color =
+        to_ratatui_color(&cs.border_color.unwrap_or(cs.color)).unwrap_or(Color::White);
     let inside_color = to_ratatui_color(&cs.background).unwrap_or(Color::Reset);
     // Outside color: use the parent's background. Since we don't have parent context here,
     // use Reset (transparent) which lets the parent's fill show through.
@@ -343,69 +345,9 @@ fn draw_mcgugan_border(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect
     }
 }
 
-/// Draw an ASCII-only border (+--|) as fallback for non-unicode terminals.
-/// Used when Tall or McGugan borders are requested but unicode is not available.
-fn draw_ascii_border(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect {
-    if area.width < 2 || area.height < 2 {
-        return area;
-    }
-
-    let border_style = {
-        let mut s = Style::default();
-        if let Some(fg) = to_ratatui_color(&cs.color) {
-            s = s.fg(fg);
-        }
-        if let Some(bg) = to_ratatui_color(&cs.background) {
-            s = s.bg(bg);
-        }
-        s
-    };
-
-    let x1 = area.x;
-    let y1 = area.y;
-    let x2 = area.x + area.width - 1;
-    let y2 = area.y + area.height - 1;
-
-    // Corners
-    buf.set_string(x1, y1, "+", border_style);
-    buf.set_string(x2, y1, "+", border_style);
-    buf.set_string(x1, y2, "+", border_style);
-    buf.set_string(x2, y2, "+", border_style);
-
-    // Top and bottom edges
-    for x in (x1 + 1)..x2 {
-        buf.set_string(x, y1, "-", border_style);
-        buf.set_string(x, y2, "-", border_style);
-    }
-
-    // Left and right edges
-    for y in (y1 + 1)..y2 {
-        buf.set_string(x1, y, "|", border_style);
-        buf.set_string(x2, y, "|", border_style);
-    }
-
-    // Border title
-    if let Some(ref title) = cs.border_title {
-        let max_len = (area.width as usize).saturating_sub(4);
-        let display: String = title.chars().take(max_len).collect();
-        if !display.is_empty() {
-            let title_style = border_style.add_modifier(ratatui::style::Modifier::BOLD);
-            buf.set_string(x1 + 2, y1, format!(" {} ", display), title_style);
-        }
-    }
-
-    Rect {
-        x: x1 + 1,
-        y: y1 + 1,
-        width: area.width.saturating_sub(2),
-        height: area.height.saturating_sub(2),
-    }
-}
-
 /// Paint background and borders for a widget. Returns the content area for the widget to render into.
 pub fn paint_chrome(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) -> Rect {
-    fill_background(cs, area, buf);
-    draw_border(cs, area, buf)
+    paint_chrome_with_caps(cs, area, buf, true)
 }
 
 /// Paint background and borders with explicit unicode capability.
@@ -416,8 +358,10 @@ pub fn paint_chrome_with_caps(
     buf: &mut Buffer,
     unicode: bool,
 ) -> Rect {
+    // The parent's colours, before this widget's background covers them.
+    let outer = BackgroundSnapshot::take(buf, area);
     fill_background(cs, area, buf);
-    draw_border_with_caps(cs, area, buf, unicode)
+    draw_border_on(cs, area, buf, unicode, &outer)
 }
 
 /// Align text within a given width according to the text-align CSS property.
@@ -450,7 +394,7 @@ mod tests {
     use ratatui::layout::Rect;
 
     #[test]
-    fn tall_border_renders_half_blocks() {
+    fn tall_border_uses_textual_blocks() {
         let area = Rect::new(0, 0, 6, 4);
         let mut buf = Buffer::empty(area);
         let cs = ComputedStyle {
@@ -460,29 +404,17 @@ mod tests {
         };
 
         let inner = draw_border(&cs, area, &mut buf);
-
-        // Inner area should be shrunk by 1 on each side
         assert_eq!(inner, Rect::new(1, 1, 4, 2));
-
-        // Top edge: all ▀
-        for x in 0..6 {
-            let cell = buf.cell((x, 0)).unwrap();
-            assert_eq!(cell.symbol(), "▀", "top edge at x={}", x);
+        // Sides run the full height, corners included: no gap where they
+        // meet the top and bottom lines.
+        for y in 0..4 {
+            assert_eq!(buf.cell((0, y)).unwrap().symbol(), "▊", "left at {y}");
+            assert_eq!(buf.cell((5, y)).unwrap().symbol(), "▎", "right at {y}");
         }
-
-        // Bottom edge: all ▄
-        for x in 0..6 {
-            let cell = buf.cell((x, 3)).unwrap();
-            assert_eq!(cell.symbol(), "▄", "bottom edge at x={}", x);
+        for x in 1..5 {
+            assert_eq!(buf.cell((x, 0)).unwrap().symbol(), "▔", "top at {x}");
+            assert_eq!(buf.cell((x, 3)).unwrap().symbol(), "▁", "bottom at {x}");
         }
-
-        // Left edge (inner rows): ▐
-        assert_eq!(buf.cell((0, 1)).unwrap().symbol(), "▐");
-        assert_eq!(buf.cell((0, 2)).unwrap().symbol(), "▐");
-
-        // Right edge (inner rows): ▌
-        assert_eq!(buf.cell((5, 1)).unwrap().symbol(), "▌");
-        assert_eq!(buf.cell((5, 2)).unwrap().symbol(), "▌");
     }
 
     #[test]

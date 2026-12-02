@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
+Widgets start to look like Python Textual's, beginning with Input. Minor bump: border colours, `inner`, padding and the defaults tier all change what existing stylesheets draw.
+
+### Added
+- Every Textual border style, drawn from Textual's own border tables cell by cell, each cell on the widget's background or its parent's: `blank`, `hidden`, `dashed`, `inner`, `outer`, `thick`, `block`, `hkey`, `vkey`, `panel`, `tab`, `wide`, and `round` as a name for `rounded`
+- `background-tint: <colour> <percent>`, blending the background toward a colour as Textual does
+- `$border` and `$border-blurred` theme variables, computed as Textual's ColorSystem does (`$border-blurred` is `$surface` darkened in Lab)
+- `ComputedStyle::border_color` and `ComputedStyle::background_tint`, `Stylesheet::defaults`
+
+### Changed
+- Input looks like Textual's: one solid `$surface` field with `padding: 0 2`, a `tall $border-blurred` border, `tall $border` and a 5% tint when focused. MaskedInput matches
+- `tall` is Textual's (sides that run the full height, no gaps at the corners) rather than half blocks
+- `inner` is Textual's quadrant border. The old look is `mcgugan-box`; Button, DataTable, Select, TextArea and Tree keep it until they are ported
+- `border: <style> <colour>` sets only the border's colour; it used to set the text colour too
+- `padding` insets the widget's own content, not only its children
+- Widget defaults are a tier below app stylesheets: any app rule wins over them, whatever the specificity, as with Textual's DEFAULT_CSS
+- Screens get `background: $background` by default (with the built-in CSS), as in Textual
+- The placeholder shows while an empty Input is focused, with the cursor on its first character
+
+### Fixed
+- Text over a Kitty or Sixel picture on a painted background (a panel or the screen) kept a box of that background instead of the picture's colour behind it. A text cell now counts as having its own background only if it differs from what was under the picture
+
 ## [0.7.5] - 2026-12-02
 
 ### Fixed
