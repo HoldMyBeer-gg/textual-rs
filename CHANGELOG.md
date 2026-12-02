@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-02
+
+### Added
+- Windows Terminal on Windows gets Sixel pictures without `TEXTUAL_IMAGE_PROTOCOL`, found by `WT_SESSION`. It draws Sixel from 1.22; on an older one, set `TEXTUAL_IMAGE_PROTOCOL=halfblocks`. Adds `image::windows_terminal_draws_sixel`
+
 ## [0.7.3] - 2026-12-02
 
 ### Added

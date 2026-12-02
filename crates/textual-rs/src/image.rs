@@ -113,6 +113,14 @@ pub fn konsole_draws_sixel(version: Option<&str>, in_tmux: bool) -> bool {
             .is_some_and(|v| v >= 260_400)
 }
 
+/// Whether this is Windows Terminal on Windows, judged from `WT_SESSION`.
+/// It draws Sixel from 1.22 (stable since February 2025). Windows skips the
+/// startup query, so this is the only way to know. Under WSL the variable is
+/// inherited and the query answers instead.
+pub fn windows_terminal_draws_sixel(wt_session: Option<&str>, is_windows: bool) -> bool {
+    is_windows && wt_session.is_some_and(|s| !s.trim().is_empty())
+}
+
 /// What a terminal said to the startup graphics query.
 #[cfg(feature = "images")]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -441,6 +449,17 @@ mod tests {
             choose_protocol(&r(true, true), true, false, Halfblocks, false),
             Halfblocks
         );
+    }
+
+    #[test]
+    fn windows_terminal_gets_sixel_on_windows() {
+        let guid = Some("b7e3d6c2-0f1a-4c7e-9d2b-3a1f5e6c8d90");
+        assert!(windows_terminal_draws_sixel(guid, true));
+        // Not Windows Terminal: conhost and others.
+        assert!(!windows_terminal_draws_sixel(None, true));
+        assert!(!windows_terminal_draws_sixel(Some(""), true));
+        // WSL inherits WT_SESSION; there the startup query decides instead.
+        assert!(!windows_terminal_draws_sixel(guid, false));
     }
 
     #[test]
