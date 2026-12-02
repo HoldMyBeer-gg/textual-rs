@@ -37,27 +37,52 @@ pub enum LayoutDirection {
     Horizontal,
 }
 
-/// Border rendering style for widgets.
+/// Border rendering style for widgets. The names and drawing follow Python
+/// Textual's border types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BorderStyle {
     /// No border is drawn.
     None,
-    /// Standard single-line box-drawing border.
+    /// `solid`: single-line box drawing.
     Solid,
-    /// Rounded corners using arc box-drawing characters.
+    /// `round`: rounded corners.
     Rounded,
-    /// Heavy double-width box-drawing border.
+    /// `heavy`: heavy box drawing.
     Heavy,
-    /// Double-line box-drawing border.
+    /// `double`: double-line box drawing.
     Double,
-    /// ASCII-art border using `+`, `-`, and `|` characters.
+    /// `ascii`: `+`, `-` and `|`.
     Ascii,
-    /// Half-block border (▀▄▐▌) — thin frames using half-block characters.
+    /// `tall`: eighth-block lines top and bottom, quarter-block bars at the
+    /// sides, standing on the parent's background.
     Tall,
-    /// McGugan Box — 1/8-cell-thick borders with independent inside/outside colors.
-    /// Uses one-eighth block characters (▁▔▎) for the thinnest possible border lines.
-    /// The signature Textual rendering technique.
+    /// `mcgugan-box` (or `mcgugan`): one-eighth lines with separate inside and
+    /// outside colours. A textual-rs border, not one of Textual's.
     McguganBox,
+    /// `blank`: takes the space of a border, draws nothing.
+    Blank,
+    /// `hidden`: like `blank`.
+    Hidden,
+    /// `dashed`: heavy dashed box drawing.
+    Dashed,
+    /// `inner`: quadrant blocks just inside the widget's edge.
+    Inner,
+    /// `outer`: quadrant blocks along the widget's edge.
+    Outer,
+    /// `thick`: full blocks at the sides, half blocks top and bottom.
+    Thick,
+    /// `block`: half blocks top and bottom on the parent, full blocks at the sides.
+    Block,
+    /// `hkey`: eighth-block lines top and bottom only.
+    Hkey,
+    /// `vkey`: eighth-block lines at the sides only.
+    Vkey,
+    /// `panel`: like `tall`, with a solid top row for a title.
+    Panel,
+    /// `tab`: like `wide`.
+    Tab,
+    /// `wide`: eighth-block lines above and below, bars at the sides.
+    Wide,
 }
 
 /// A color value in the TCSS engine.
@@ -202,10 +227,15 @@ pub struct ComputedStyle {
     pub border: BorderStyle,
     /// Optional title text shown in the border.
     pub border_title: Option<String>,
+    /// Border colour, from `border: <style> <colour>`. `None` uses `color`.
+    pub border_color: Option<TcssColor>,
     /// Foreground text color.
     pub color: TcssColor,
     /// Background fill color.
     pub background: TcssColor,
+    /// `background-tint`: blend the background this far (0 to 1) toward a
+    /// colour. Folded into `background` by the cascade.
+    pub background_tint: Option<(TcssColor, f32)>,
     /// Horizontal text alignment.
     pub text_align: TextAlign,
     /// Content overflow behavior.
@@ -251,8 +281,10 @@ impl Default for ComputedStyle {
             margin: Sides::default(),
             border: BorderStyle::None,
             border_title: None,
+            border_color: None,
             color: TcssColor::Reset,
             background: TcssColor::Reset,
+            background_tint: None,
             text_align: TextAlign::Left,
             overflow: Overflow::Visible,
             scrollbar_gutter: false,
@@ -326,6 +358,11 @@ pub enum TcssValue {
     Variable(String),
     /// Hatch pattern fill (e.g., "hatch: cross")
     Hatch(HatchStyle),
+    /// `background-tint: <colour> <percent>`: the colour and how far (0 to 1)
+    /// to blend the background toward it.
+    Tint(TcssColor, f32),
+    /// `background-tint: $variable <percent>`, resolved to `Tint` in the cascade.
+    TintWithVariable(String, f32),
     /// Keyline separator color between grid children (e.g., "keyline: $primary")
     Keyline(TcssColor),
     /// Keyline with unresolved theme variable
@@ -356,11 +393,16 @@ impl ComputedStyle {
                         self.background = c;
                     }
                 }
+                "background-tint" => {
+                    if let TcssValue::Tint(c, amount) = decl.value {
+                        self.background_tint = Some((c, amount));
+                    }
+                }
                 "border" => match &decl.value {
                     TcssValue::Border(b) => self.border = *b,
                     TcssValue::BorderWithColor(b, c) => {
                         self.border = *b;
-                        self.color = *c;
+                        self.border_color = Some(*c);
                     }
                     _ => {}
                 },

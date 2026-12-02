@@ -897,7 +897,13 @@ mod widget {
         Cells,
         /// Kitty placeholders over `grid`, with the first cell's prefix (the
         /// transmit, when this frame sent one) kept for relocation.
-        Kitty { grid: Rect, prefix: String },
+        Kitty {
+            grid: Rect,
+            prefix: String,
+            /// Background of each grid cell as the picture left it, row by
+            /// row: text that keeps it set no background of its own.
+            under: Vec<ratatui::style::Color>,
+        },
         /// Sixel or iTerm2: one escape in the first cell of `grid`, the rest
         /// Skip. `parity` flips whenever the escape changes, so text cells can
         /// be made to differ and be sent again after the new picture.
@@ -1070,9 +1076,20 @@ mod widget {
                         s[..s.find(super::KITTY_PLACEHOLDER).unwrap_or(0)].to_string()
                     })
                     .unwrap_or_default();
+                let grid = Rect::new(area.x, area.y, size.width, size.height);
+                let under = grid
+                    .rows()
+                    .flat_map(|row| row.columns())
+                    .map(|p| {
+                        buf.cell((p.x, p.y))
+                            .map(|c| c.bg)
+                            .unwrap_or(ratatui::style::Color::Reset)
+                    })
+                    .collect();
                 *self.drawn.borrow_mut() = Drawn::Kitty {
-                    grid: Rect::new(area.x, area.y, size.width, size.height),
+                    grid,
                     prefix,
+                    under,
                 };
                 if let Some(record) = self.frame_record() {
                     ctx.frame_images.borrow_mut().push(record);
@@ -1105,9 +1122,14 @@ mod widget {
         /// What this frame drew, if it needs mending after text.
         fn frame_record(&self) -> Option<FrameImage> {
             match &*self.drawn.borrow() {
-                Drawn::Kitty { grid, prefix } => Some(FrameImage::Kitty {
+                Drawn::Kitty {
+                    grid,
+                    prefix,
+                    under,
+                } => Some(FrameImage::Kitty {
                     grid: *grid,
                     prefix: prefix.clone(),
+                    under: under.clone(),
                     kitty_id: self.kitty_id,
                     pixels: self.pixels.clone(),
                 }),
@@ -1389,6 +1411,7 @@ mod widget {
         Kitty {
             grid: Rect,
             prefix: String,
+            under: Vec<ratatui::style::Color>,
             kitty_id: u32,
             pixels: std::rc::Rc<RefCell<RgbaImage>>,
         },
@@ -1409,9 +1432,10 @@ mod widget {
                 FrameImage::Kitty {
                     grid,
                     prefix,
+                    under,
                     kitty_id,
                     pixels,
-                } => mend_kitty(buf, *grid, prefix, *kitty_id, &pixels.borrow()),
+                } => mend_kitty(buf, *grid, prefix, under, *kitty_id, &pixels.borrow()),
                 FrameImage::Escape {
                     grid,
                     escape,
@@ -1479,7 +1503,12 @@ mod widget {
                     }
                     cell.set_diff_option(CellDiffOption::None);
                 }
-                let bg = if cell.bg == Color::Reset {
+                // The text set its own background only if it differs from
+                // what was under the picture (a painted panel or screen).
+                let index =
+                    usize::from(y - full.y) * usize::from(full.width) + usize::from(x - full.x);
+                let under = before.get(index).and_then(|(_, style)| style.bg);
+                let bg = if cell.bg == Color::Reset || Some(cell.bg) == under {
                     backdrop
                 } else {
                     cell.bg
@@ -1541,7 +1570,14 @@ mod widget {
     /// Kitty: fill text cells with the colour under them, restart the
     /// placeholder run after each break, and move the transmit if text
     /// covered it.
-    fn mend_kitty(buf: &mut Buffer, grid0: Rect, prefix: &str, kitty_id: u32, pixels: &RgbaImage) {
+    fn mend_kitty(
+        buf: &mut Buffer,
+        grid0: Rect,
+        prefix: &str,
+        under: &[ratatui::style::Color],
+        kitty_id: u32,
+        pixels: &RgbaImage,
+    ) {
         {
             let ph = super::KITTY_PLACEHOLDER;
             let marks = &super::KITTY_DIACRITICS;
@@ -1584,7 +1620,8 @@ mod widget {
                         continue;
                     }
                     if !placeholder {
-                        if cell.bg == ratatui::style::Color::Reset {
+                        let was = under.get(row * usize::from(grid0.width) + col).copied();
+                        if cell.bg == ratatui::style::Color::Reset || Some(cell.bg) == was {
                             cell.set_bg(average_colour(pixels, grid0, x - grid0.x, y - grid0.y));
                         }
                         in_run = false;

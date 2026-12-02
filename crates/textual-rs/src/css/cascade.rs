@@ -3,7 +3,7 @@
 use crate::css::parser::{parse_stylesheet, Rule};
 use crate::css::selector::{selector_matches, subject_has_focus, Specificity};
 use crate::css::theme::Theme;
-use crate::css::types::{ComputedStyle, Declaration, TcssValue};
+use crate::css::types::{ComputedStyle, Declaration, TcssColor, TcssValue};
 use crate::widget::context::AppContext;
 use crate::widget::WidgetId;
 
@@ -35,9 +35,37 @@ fn resolve_variables(decls: &[Declaration], theme: &Theme) -> Vec<Declaration> {
                     d.clone()
                 }
             }
+            TcssValue::TintWithVariable(ref name, amount) => match theme.resolve(name) {
+                Some(color) => Declaration {
+                    property: d.property.clone(),
+                    value: TcssValue::Tint(color, *amount),
+                },
+                None => d.clone(),
+            },
             _ => d.clone(),
         })
         .collect()
+}
+
+/// Blend `from` toward `to` by `amount`, as Python Textual's `Color.blend`
+/// does (each channel truncated).
+pub(crate) fn textual_blend(from: (u8, u8, u8), to: (u8, u8, u8), amount: f32) -> (u8, u8, u8) {
+    let ch = |a: u8, b: u8| {
+        (f32::from(a) + (f32::from(b) - f32::from(a)) * amount)
+            .trunc()
+            .clamp(0.0, 255.0) as u8
+    };
+    (ch(from.0, to.0), ch(from.1, to.1), ch(from.2, to.2))
+}
+
+/// Fold `background-tint` into the background colour.
+fn apply_tint(style: &mut ComputedStyle) {
+    if let (TcssColor::Rgb(r, g, b), Some((TcssColor::Rgb(tr, tg, tb), amount))) =
+        (style.background, style.background_tint)
+    {
+        let (r, g, b) = textual_blend((r, g, b), (tr, tg, tb), amount);
+        style.background = TcssColor::Rgb(r, g, b);
+    }
 }
 
 /// A parsed TCSS stylesheet with its rules.
@@ -45,18 +73,28 @@ fn resolve_variables(decls: &[Declaration], theme: &Theme) -> Vec<Declaration> {
 pub struct Stylesheet {
     /// The ordered list of CSS rules parsed from the stylesheet text.
     pub rules: Vec<Rule>,
+    /// Widget defaults, like Textual's DEFAULT_CSS: every rule in a
+    /// stylesheet that isn't defaults wins over these, whatever the
+    /// specificity.
+    pub defaults: bool,
 }
 
 impl Stylesheet {
     /// Parse a CSS string into a Stylesheet, returning any parse errors.
     pub fn parse(css: &str) -> (Self, Vec<String>) {
         let (rules, errors) = parse_stylesheet(css);
-        (Stylesheet { rules }, errors)
+        (
+            Stylesheet {
+                rules,
+                defaults: false,
+            },
+            errors,
+        )
     }
 
     /// Create an empty stylesheet.
     pub fn empty() -> Self {
-        Stylesheet { rules: Vec::new() }
+        Stylesheet::default()
     }
 }
 
@@ -88,10 +126,11 @@ pub(crate) fn resolve_cascade_tracking_focus(
     stylesheets: &[Stylesheet],
     ctx: &AppContext,
 ) -> (ComputedStyle, bool) {
-    let mut focus_border = false;
-    // Collect matching rules with their sort keys
-    // Sort key: (specificity, source_order) — lower values applied first (overridden by higher)
-    let mut matched: Vec<(Specificity, usize, &Vec<Declaration>)> = Vec::new();
+    // Collect matching rules with their sort keys. Sort key: (tier,
+    // specificity, source order), lower applied first and overridden by
+    // higher; widget defaults are the lower tier. The flag says the rule's
+    // subject has :focus and it sets a border.
+    let mut matched: Vec<(bool, Specificity, usize, bool, &Vec<Declaration>)> = Vec::new();
 
     for (sheet_idx, stylesheet) in stylesheets.iter().enumerate() {
         for (rule_idx, rule) in stylesheet.rules.iter().enumerate() {
@@ -108,25 +147,47 @@ pub(crate) fn resolve_cascade_tracking_focus(
                 .collect();
             let max_spec = matching.iter().map(|sel| sel.specificity()).max();
 
-            if matching.iter().any(|sel| subject_has_focus(sel))
-                && rule.declarations.iter().any(|d| d.property == "border")
-            {
-                focus_border = true;
-            }
+            let focus_border = matching.iter().any(|sel| subject_has_focus(sel))
+                && rule.declarations.iter().any(|d| d.property == "border");
 
             if let Some(spec) = max_spec {
                 let source_order = sheet_idx * 100_000 + rule_idx;
-                matched.push((spec, source_order, &rule.declarations));
+                matched.push((
+                    !stylesheet.defaults,
+                    spec,
+                    source_order,
+                    focus_border,
+                    &rule.declarations,
+                ));
             }
         }
     }
 
-    // Sort ascending: lower specificity/source_order first → applied first, then overridden
-    matched.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    // Sort ascending: lower tier/specificity/source order first, applied
+    // first, then overridden.
+    matched.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+
+    // The focused border is "styled" when the border that wins came from a
+    // :focus rule.
+    let focus_border = matched
+        .iter()
+        .rev()
+        .find(|m| m.4.iter().any(|d| d.property == "border"))
+        .is_some_and(|m| m.3);
 
     // Apply declarations in order (later overwrites earlier), resolving theme variables
     let mut style = ComputedStyle::default();
-    for (_, _, decls) in &matched {
+    // A screen gets Textual's Screen default, `background: $background`,
+    // when the app uses the widget defaults at all.
+    if stylesheets.iter().any(|s| s.defaults) && ctx.screen_stack.contains(&widget_id) {
+        let (r, g, b) = ctx.theme.background;
+        style.background = TcssColor::Rgb(r, g, b);
+    }
+    for (_, _, _, _, decls) in &matched {
         let resolved = resolve_variables(decls, &ctx.theme);
         style.apply_declarations(&resolved);
     }
@@ -136,6 +197,7 @@ pub(crate) fn resolve_cascade_tracking_focus(
         let resolved = resolve_variables(inline, &ctx.theme);
         style.apply_declarations(&resolved);
     }
+    apply_tint(&mut style);
 
     (style, focus_border)
 }
@@ -390,6 +452,18 @@ mod tests {
     }
 
     #[test]
+    fn app_css_beats_widget_defaults_whatever_the_specificity() {
+        // Textual: DEFAULT_CSS is a lower tier than the app's CSS, so a
+        // plain type rule in the app wins over a more specific default.
+        let (ctx, id) = setup_single_widget(btn_with_class("x"));
+        let (mut defaults, _) = Stylesheet::parse("Button.x { color: red; }");
+        defaults.defaults = true;
+        let (user, _) = Stylesheet::parse("Button { color: #0000ff; }");
+        let style = resolve_cascade(id, &[defaults, user], &ctx);
+        assert_eq!(style.color, TcssColor::Rgb(0, 0, 255));
+    }
+
+    #[test]
     fn full_roundtrip_parse_cascade_computed_style() {
         let mut ctx = AppContext::new();
         let id = ctx.arena.insert(Box::new(TestWidget {
@@ -577,8 +651,10 @@ mod tests {
         let style = resolve_cascade(id, &[stylesheet], &ctx);
         // border style should be Tall
         assert_eq!(style.border, BorderStyle::Tall);
-        // color should be resolved from $primary (1, 120, 212)
-        assert_eq!(style.color, TcssColor::Rgb(1, 120, 212));
+        // The border colour comes from $primary (1, 120, 212); the text
+        // colour is left alone, as in Textual.
+        assert_eq!(style.border_color, Some(TcssColor::Rgb(1, 120, 212)));
+        assert_eq!(style.color, TcssColor::Reset);
     }
 
     #[test]

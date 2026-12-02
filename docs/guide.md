@@ -8,7 +8,7 @@ Add textual-rs to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.7"
+textual-rs = "0.8"
 ```
 
 ### Minimal Application
@@ -208,7 +208,7 @@ Header {
 }
 
 Button {
-    border: inner;
+    border: mcgugan-box;
     min-width: 16;
     height: 3;
     color: $foreground;
@@ -872,7 +872,7 @@ Box::new(ScrollRegion::new(Box::new(MessagePane { lines: vec![] })))
 With the `images` feature, the `Image` widget draws real pixels over the Kitty, Sixel or iTerm2 graphics protocols, and half blocks (two pixels per cell) everywhere else.
 
 ```toml
-textual-rs = { version = "0.7", features = ["images"] }
+textual-rs = { version = "0.8", features = ["images"] }
 ```
 
 ```rust

@@ -44,7 +44,7 @@ A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io)
 - **Theme variables** -- `$primary`, `$surface`, `$accent`, with shade generation (`$primary-lighten-2`, `$accent-darken-1`)
 - **7 built-in themes** -- textual-dark, textual-light, tokyo-night, nord, gruvbox, dracula, catppuccin
 - **Runtime theme switching** -- Ctrl+T to cycle themes
-- **8 border styles** -- ascii, blank, double, heavy, inner, outer, round, tall (McGugan Box)
+- **Textual's border styles** -- ascii, blank, dashed, double, heavy, hidden, hkey, inner, outer, panel, round, solid, tall, thick, vkey, wide, plus mcgugan-box
 - **Box model** -- padding, margin, min/max width/height, flex grow
 - **Drop shadows** -- `shadow: #000000` on dialogs and panels
 - **Pseudo-classes** -- `:focus`, `:hover` with automatic visual feedback
@@ -119,7 +119,7 @@ Or add manually to `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.7"
+textual-rs = "0.8"
 ```
 
 ```rust
@@ -159,7 +159,7 @@ Screen {
 }
 
 Button {
-    border: inner;
+    border: mcgugan-box;
     min-width: 16;
     height: 3;
     background: $surface;

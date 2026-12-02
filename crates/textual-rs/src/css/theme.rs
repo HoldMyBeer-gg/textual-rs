@@ -162,6 +162,20 @@ impl Theme {
             (name, None)
         };
 
+        // Variables Textual's ColorSystem derives from the base colours.
+        match name {
+            // The border colour for focused widgets which have a border.
+            "border" => {
+                let (r, g, b) = self.primary;
+                return Some(TcssColor::Rgb(r, g, b));
+            }
+            "border-blurred" => {
+                let (r, g, b) = textual_darken(self.surface, 0.025);
+                return Some(TcssColor::Rgb(r, g, b));
+            }
+            _ => {}
+        }
+
         // Look up the base color from struct fields
         let base_rgb = match base_name {
             "primary" => Some(self.primary),
@@ -188,6 +202,71 @@ impl Theme {
             }
         }
     }
+}
+
+/// Darken a colour by `amount` (0 to 1) of L* in CIE-Lab, exactly as Python
+/// Textual's `Color.darken` does (negative lightens). Textual derives theme
+/// variables such as `$border-blurred` this way.
+pub(crate) fn textual_darken(rgb: (u8, u8, u8), amount: f64) -> (u8, u8, u8) {
+    let lin = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c > 0.04045 {
+            ((c + 0.055) / 1.055).powf(2.4)
+        } else {
+            c / 12.92
+        }
+    };
+    let (r, g, b) = (lin(rgb.0), lin(rgb.1), lin(rgb.2));
+    let x = (r * 41.24 + g * 35.76 + b * 18.05) / 95.047;
+    let y = (r * 21.26 + g * 71.52 + b * 7.22) / 100.0;
+    let z = (r * 1.93 + g * 11.92 + b * 95.05) / 108.883;
+    let off = 16.0 / 116.0;
+    let f = |t: f64| {
+        if t > 0.008856 {
+            t.powf(1.0 / 3.0)
+        } else {
+            7.787 * t + off
+        }
+    };
+    let (x, y, z) = (f(x), f(y), f(z));
+    let (l, a, bb) = (
+        116.0 * y - 16.0 - amount * 100.0,
+        500.0 * (x - y),
+        200.0 * (y - z),
+    );
+
+    let y = (l + 16.0) / 116.0;
+    let x = a / 500.0 + y;
+    let z = y - bb / 200.0;
+    let cut = 0.2068930344;
+    let y = if y > cut {
+        y.powi(3)
+    } else {
+        (y - off) / 7.787
+    };
+    let x = if x > cut {
+        0.95047 * x.powi(3)
+    } else {
+        0.122059 * (x - off)
+    };
+    let z = if z > cut {
+        1.08883 * z.powi(3)
+    } else {
+        0.139827 * (z - off)
+    };
+    let r = x * 3.2406 + y * -1.5372 + z * -0.4986;
+    let g = x * -0.9689 + y * 1.8758 + z * 0.0415;
+    let b = x * 0.0557 + y * -0.2040 + z * 1.0570;
+    let gamma = |c: f64| {
+        let c = if c > 0.0031308 {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        } else {
+            12.92 * c
+        };
+        // Python's int() truncates toward zero; then clamped.
+        (c * 255.0).trunc().clamp(0.0, 255.0) as u8
+    };
+    (gamma(r), gamma(g), gamma(b))
 }
 
 /// Blend two RGB colors: result = a * (1 - factor) + b * factor
@@ -492,6 +571,27 @@ mod tests {
         assert_eq!(theme.resolve("success"), Some(TcssColor::Rgb(78, 191, 113)));
         assert_eq!(theme.resolve("warning"), Some(TcssColor::Rgb(255, 166, 43)));
         assert_eq!(theme.resolve("error"), Some(TcssColor::Rgb(186, 60, 91)));
+    }
+
+    #[test]
+    fn border_variables_match_textual() {
+        let theme = default_dark_theme();
+        // $border is the primary colour; $border-blurred is the surface
+        // darkened 2.5 L* in Lab, as Textual's ColorSystem computes them.
+        assert_eq!(theme.resolve("border"), Some(TcssColor::Rgb(1, 120, 212)));
+        assert_eq!(
+            theme.resolve("border-blurred"),
+            Some(TcssColor::Rgb(0x19, 0x19, 0x19))
+        );
+        // Textual's values for other surfaces (nord, gruvbox).
+        assert_eq!(
+            textual_darken((0x3B, 0x42, 0x52), 0.025),
+            (0x35, 0x3C, 0x4C)
+        );
+        assert_eq!(
+            textual_darken((0x3C, 0x38, 0x36), 0.025),
+            (0x36, 0x32, 0x30)
+        );
     }
 
     #[test]

@@ -16,36 +16,38 @@ use crate::css::cascade::{apply_cascade_to_tree, Stylesheet};
 /// so user stylesheets always win. This replaces the per-widget default_css()
 /// static method which was never actually collected by the framework.
 const BUILTIN_CSS: &str = r#"
-Button { border: inner; min-width: 16; height: 3; text-align: center; }
+Button { border: mcgugan-box; min-width: 16; height: 3; text-align: center; }
 Button.primary { color: $primary; }
 Button.warning { color: $warning; }
 Button.error { color: $error; }
 Button.success { color: $success; }
 Checkbox { height: 1; }
 Collapsible { min-height: 1; }
-DataTable { border: inner; min-height: 5; }
+DataTable { border: mcgugan-box; min-height: 5; }
 DirectoryTree { border: rounded; min-height: 5; flex-grow: 1; }
 Footer { height: 1; flex-shrink: 0; }
 Header { height: 1; flex-shrink: 0; }
 Horizontal { layout-direction: horizontal; }
-Input { border: inner; height: 3; }
+Input { background: $surface; color: $foreground; padding: 0 2; border: tall $border-blurred; width: 100%; height: 3; }
+Input:focus { border: tall $border; background-tint: $foreground 5%; }
 Label { min-height: 1; }
 ListView { min-height: 3; flex-grow: 1; }
 Log { min-height: 3; flex-grow: 1; }
 Markdown { min-height: 3; }
-MaskedInput { border: inner; height: 3; }
+MaskedInput { background: $surface; color: $foreground; padding: 0 2; border: tall $border-blurred; width: 100%; height: 3; }
+MaskedInput:focus { border: tall $border; background-tint: $foreground 5%; }
 Placeholder { border: rounded; min-height: 3; min-width: 10; }
 ProgressBar { height: 1; }
 RadioButton { height: 1; }
 RadioSet { layout-direction: vertical; }
 ScrollView { overflow: auto; }
-Select { border: inner; height: 3; }
+Select { border: mcgugan-box; height: 3; }
 Sparkline { height: 1; }
 Switch { height: 1; }
 TabbedContent { min-height: 3; layout-direction: vertical; }
 TabBar { height: 1; }
-TextArea { border: inner; min-height: 5; }
-Tree { border: inner; min-height: 5; }
+TextArea { border: mcgugan-box; min-height: 5; }
+Tree { border: mcgugan-box; min-height: 5; }
 Vertical { layout-direction: vertical; }
 "#;
 use crate::css::render_style::paint_chrome_with_caps;
@@ -158,7 +160,8 @@ impl App {
         F: FnOnce() -> Box<dyn Widget> + 'static,
     {
         // Parse built-in default CSS at lowest priority
-        let (builtin_sheet, _) = Stylesheet::parse(BUILTIN_CSS);
+        let (mut builtin_sheet, _) = Stylesheet::parse(BUILTIN_CSS);
+        builtin_sheet.defaults = true;
         let mut ctx = AppContext::new();
         ctx.stylesheets.push(builtin_sheet.clone());
 
@@ -1698,6 +1701,22 @@ fn collect_subtree_dfs(root: WidgetId, ctx: &AppContext) -> Vec<WidgetId> {
     result
 }
 
+/// Shrink `area` by padding, in whole cells.
+fn inset(
+    area: ratatui::layout::Rect,
+    padding: &crate::css::types::Sides<f32>,
+) -> ratatui::layout::Rect {
+    let cells = |v: f32| v.max(0.0).round() as u16;
+    let (l, r) = (cells(padding.left), cells(padding.right));
+    let (t, b) = (cells(padding.top), cells(padding.bottom));
+    ratatui::layout::Rect {
+        x: area.x.saturating_add(l),
+        y: area.y.saturating_add(t),
+        width: area.width.saturating_sub(l + r),
+        height: area.height.saturating_sub(t + b),
+    }
+}
+
 /// Walk the active screen subtree in DFS order and call each widget's render().
 fn render_widget_tree(
     screen_id: WidgetId,
@@ -1739,7 +1758,7 @@ fn render_widget_tree(
                     if let Some((r, g, b)) = widget_border_override {
                         // Widget override takes highest priority (invalid state)
                         let mut override_cs = cs.clone();
-                        override_cs.color = TcssColor::Rgb(r, g, b);
+                        override_cs.border_color = Some(TcssColor::Rgb(r, g, b));
                         paint_chrome_with_caps(&override_cs, rect, frame.buffer_mut(), has_unicode)
                     } else if is_focused
                         && cs.border != TcssBorder::None
@@ -1750,8 +1769,8 @@ fn render_widget_tree(
                     } else if is_focused && cs.border != TcssBorder::None {
                         // Focused widget WITH border — upgrade border color to accent
                         let mut focused_cs = cs.clone();
-                        focused_cs.color = TcssColor::Rgb(0, 255, 163); // accent green
-                                                                        // Keep tall/mcgugan borders as-is; upgrade others to heavy
+                        focused_cs.border_color = Some(TcssColor::Rgb(0, 255, 163)); // accent green
+                                                                                     // Keep tall/mcgugan borders as-is; upgrade others to heavy
                         if cs.border != TcssBorder::Tall && cs.border != TcssBorder::McguganBox {
                             focused_cs.border = TcssBorder::Heavy;
                         }
@@ -1774,13 +1793,18 @@ fn render_widget_tree(
                     } else if is_hovered && cs.border != TcssBorder::None {
                         // Hovered widget — lighten the border color for subtle feedback
                         let mut hover_cs = cs.clone();
-                        hover_cs.color = TcssColor::Rgb(100, 180, 255); // light blue hover tint
+                        hover_cs.border_color = Some(TcssColor::Rgb(100, 180, 255)); // light blue hover tint
                         paint_chrome_with_caps(&hover_cs, rect, frame.buffer_mut(), has_unicode)
                     } else {
                         paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)
                     }
                 } else {
                     rect
+                };
+                // Padding insets the widget's own content, as in Textual.
+                let content_area = match ctx.computed_styles.get(id) {
+                    Some(cs) => inset(content_area, &cs.padding),
+                    None => content_area,
                 };
                 if let Some(widget) = ctx.arena.get(id) {
                     widget.render(ctx, content_area, frame.buffer_mut());

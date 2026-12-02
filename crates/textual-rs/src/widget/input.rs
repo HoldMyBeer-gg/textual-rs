@@ -405,7 +405,10 @@ impl Widget for Input {
     where
         Self: Sized,
     {
-        "Input { border: inner; height: 3; }"
+        // Python Textual's Input DEFAULT_CSS.
+        "Input { background: $surface; color: $foreground; padding: 0 2; \
+         border: tall $border-blurred; width: 100%; height: 3; } \
+         Input:focus { border: tall $border; }"
     }
 
     fn border_color_override(&self) -> Option<(u8, u8, u8)> {
@@ -625,8 +628,9 @@ impl Widget for Input {
         // Determine if focused
         let focused = ctx.focused_widget == self.own_id.get();
 
-        if val.is_empty() && !focused {
-            // Show placeholder in dim style
+        if val.is_empty() && !self.placeholder.is_empty() {
+            // The placeholder shows until something is typed, focused or not,
+            // with the cursor on its first character when focused (Textual).
             let display: String = self.placeholder.chars().take(area.width as usize).collect();
             buf.set_string(
                 area.x,
@@ -634,6 +638,12 @@ impl Widget for Input {
                 &display,
                 base_style.add_modifier(Modifier::DIM),
             );
+            if focused {
+                if let Some(cell) = buf.cell_mut((area.x, area.y)) {
+                    cell.modifier.remove(Modifier::DIM);
+                    cell.modifier.insert(Modifier::REVERSED);
+                }
+            }
             return;
         }
 

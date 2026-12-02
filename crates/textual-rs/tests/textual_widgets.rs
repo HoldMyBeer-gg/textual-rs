@@ -1,0 +1,121 @@
+//! Built-in widgets look like Python Textual's defaults (each widget's
+//! DEFAULT_CSS, Textual 8), with the textual-dark theme.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Color;
+use textual_rs::testing::TestApp;
+use textual_rs::widget::context::AppContext;
+use textual_rs::{Input, Widget};
+
+/// textual-dark: $surface, $border (primary), $border-blurred.
+const SURFACE: Color = Color::Rgb(0x1E, 0x1E, 0x1E);
+const BORDER: Color = Color::Rgb(0x01, 0x78, 0xD4);
+const BORDER_BLURRED: Color = Color::Rgb(0x19, 0x19, 0x19);
+
+struct TwoInputs;
+impl Widget for TwoInputs {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "TwoInputs"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(Input::new("Place")), Box::new(Input::new("Zip"))]
+    }
+}
+
+/// The first Input is focused (a screen focuses its first focusable widget);
+/// the second is not.
+fn app() -> TestApp {
+    TestApp::new_styled(30, 6, "", || Box::new(TwoInputs))
+}
+
+#[test]
+fn input_is_one_solid_field_with_a_tall_border() {
+    let app = app();
+    let buf = app.buffer();
+    // Textual: border: tall; sides run the full height, top and bottom are
+    // eighth-block lines on the field's own $surface.
+    for y in 0..3 {
+        assert_eq!(buf.cell((0, y)).unwrap().symbol(), "▊", "left at {y}");
+        assert_eq!(buf.cell((29, y)).unwrap().symbol(), "▎", "right at {y}");
+    }
+    // The top and bottom rows are part of the field: same colour as its
+    // middle (the second, blurred field is plain $surface).
+    for (top, mid, bottom) in [(0, 1, 2), (3, 4, 5)] {
+        let field = buf.cell((5, mid)).unwrap().bg;
+        let cell = buf.cell((5, top)).unwrap();
+        assert_eq!(cell.symbol(), "▔");
+        assert_eq!(cell.bg, field, "top row is part of the field");
+        assert_eq!(buf.cell((5, bottom)).unwrap().bg, field, "bottom row too");
+    }
+    assert_eq!(
+        buf.cell((5, 4)).unwrap().bg,
+        SURFACE,
+        "background: $surface"
+    );
+}
+
+#[test]
+fn input_text_starts_after_two_columns_of_padding() {
+    let app = app();
+    // border (1) + padding: 0 2 -> the placeholder starts at column 3.
+    let row: Vec<String> = (0..30)
+        .map(|x| app.buffer().cell((x, 1)).unwrap().symbol().to_string())
+        .collect();
+    assert_eq!(row[1..3].concat(), "  ", "row: {row:?}");
+    assert_eq!(row[3..8].concat(), "Place", "row: {row:?}");
+}
+
+#[test]
+fn input_border_is_blurred_until_focused() {
+    let app = app();
+    let buf = app.buffer();
+    // Focused: border: tall $border.
+    assert_eq!(buf.cell((5, 0)).unwrap().fg, BORDER, "focused top line");
+    assert_eq!(buf.cell((0, 1)).unwrap().bg, BORDER, "focused left bar");
+    // Not focused: border: tall $border-blurred.
+    assert_eq!(
+        buf.cell((5, 3)).unwrap().fg,
+        BORDER_BLURRED,
+        "blurred top line"
+    );
+    assert_eq!(
+        buf.cell((0, 4)).unwrap().bg,
+        BORDER_BLURRED,
+        "blurred left bar"
+    );
+}
+
+#[test]
+fn screen_has_the_theme_background() {
+    // Textual's Screen: background: $background (textual-dark #121212).
+    let app = TestApp::new_styled(30, 9, "", || Box::new(TwoInputs));
+    assert_eq!(
+        app.buffer().cell((10, 8)).unwrap().bg,
+        Color::Rgb(0x12, 0x12, 0x12)
+    );
+    // So the tall border's outer bar is the screen's colour, not the
+    // terminal's default.
+    assert_eq!(
+        app.buffer().cell((0, 4)).unwrap().fg,
+        Color::Rgb(0x12, 0x12, 0x12)
+    );
+}
+
+#[test]
+fn focused_input_is_tinted_toward_the_foreground() {
+    // Textual: Input:focus { background-tint: $foreground 5%; }
+    // $surface #1E1E1E blended 5% toward $foreground #E0E0E0: Textual's
+    // Color.blend gives #272727 (it truncates).
+    let app = app();
+    assert_eq!(
+        app.buffer().cell((10, 1)).unwrap().bg,
+        Color::Rgb(0x27, 0x27, 0x27)
+    );
+    assert_eq!(
+        app.buffer().cell((10, 4)).unwrap().bg,
+        SURFACE,
+        "blurred: untinted"
+    );
+}

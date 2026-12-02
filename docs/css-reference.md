@@ -59,14 +59,14 @@ Supported pseudo-classes:
 
 ### Focused borders
 
-A focused widget with a border is drawn with a heavy border in the built-in accent green, unless a `:focus` rule sets its border. Then the rule wins, style and colour:
+A focused widget is drawn with the border of the winning `:focus` rule, style and colour. Input's own default is one (`Input:focus { border: tall $border; }`):
 
 ```css
 Input { border: inner #5c6686; }
 Input:focus { border: inner #8fa0d8; }   /* drawn exactly like this */
 ```
 
-Descendant forms count too (`Screen Input:focus`). A focused widget without a border gets a thin accent bar on its left edge.
+Descendant forms count too (`Screen Input:focus`). When the border that wins isn't from a `:focus` rule, a focused widget is drawn with a heavy border in the built-in accent green, and a focused widget without a border gets a thin accent bar on its left edge.
 
 ---
 
@@ -209,7 +209,7 @@ Panel { max-height: 50%; }
 
 ### padding
 
-Space between the widget's border and its content. Specified in character cells.
+Space between the widget's border and its content, in character cells. It insets both the widget's own drawing (Input's text starts after `padding: 0 2`) and its children.
 
 ```css
 /* All sides */
@@ -336,33 +336,55 @@ Panel { background: #1e1e1e; }
 Screen { background: $background; }
 ```
 
+A screen gets `background: $background` by default, as in Textual.
+
+### background-tint
+
+Blend the background toward a colour by a percentage, as Textual does (a focused Input is tinted 5% toward the text colour):
+
+```css
+Input:focus { background-tint: $foreground 5%; }
+```
+
 ### border
 
-Border style around the widget. Optionally includes a border color.
+Border style around the widget, and optionally its colour. The colour is the border's own; the text colour (`color`) is left alone. Without one, the border uses `color`.
 
 ```css
 /* Style only */
-Input { border: rounded; }
+Input { border: round; }
 
 /* Style + color */
 Input { border: tall #4a4a5a; }
-Input { border: inner $primary; }
+Input { border: tall $border-blurred; }
 ```
 
 ### Border Styles
 
+The styles are Python Textual's, drawn from its border tables cell by cell. Some cells stand on the widget's background and some on its parent's (what was painted under the widget), so `tall`, `wide`, `inner` and the other block borders join the widget to its surroundings without gaps.
+
 | Style | Characters | Description |
 |-------|-----------|-------------|
 | `none` | (none) | No border |
-| `solid` | `+-\|` | Single-line box drawing |
-| `rounded` | `╭╮╰╯│─` | Rounded corners |
-| `heavy` | `┏┓┗┛┃━` | Thick/heavy lines |
-| `double` | `╔╗╚╝║═` | Double-line box drawing |
+| `blank`, `hidden` | (spaces) | Takes a border's space, draws nothing |
 | `ascii` | `+-\|` | Plain ASCII characters |
-| `tall` | `▀▄▐▌` | Half-block characters for thin frames |
-| `inner` / `mcgugan-box` | `▁▔▎` | One-eighth-block ultra-thin borders (the signature Textual style) |
+| `solid` | `┌┐└┘│─` | Single-line box drawing |
+| `round` (or `rounded`) | `╭╮╰╯│─` | Rounded corners |
+| `heavy` | `┏┓┗┛┃━` | Heavy lines |
+| `double` | `╔╗╚╝║═` | Double-line box drawing |
+| `dashed` | `┏┓┗┛╏╍` | Heavy dashed lines |
+| `tall` | `▊▔▎▁` | Eighth-block lines top and bottom, quarter-block bars at the sides that run the full height. Input's border |
+| `panel` | `▊█▎▁` | Like `tall`, with a solid top row for a title |
+| `wide` (or `tab`) | `▁▎▊▔` | Eighth-block lines above and below the widget |
+| `hkey` | `▔▁` | Lines above and below only |
+| `vkey` | `▏▕` | Lines at the sides only |
+| `inner` | `▗▄▖▐▌▝▀▘` | Quadrant blocks just inside the edge, on the parent's colour |
+| `outer` | `▛▀▜▌▐▙▄▟` | Quadrant blocks along the edge |
+| `thick` | `█▀▄` | Full blocks at the sides |
+| `block` | `▄█▀` | Half blocks above and below on the parent's colour, full blocks at the sides |
+| `mcgugan-box` (or `mcgugan`) | `▁▔▎` | One-eighth lines with separate inside and outside colours. A textual-rs border |
 
-The `tall` and `inner`/`mcgugan-box` styles produce the thinnest possible borders using Unicode block elements, giving a polished modern look.
+Without Unicode, the block styles fall back to `ascii`.
 
 ### border-title
 
@@ -497,6 +519,8 @@ All built-in themes provide these variables:
 | `$success` | Success state color | `rgb(78, 191, 113)` |
 | `$warning` | Warning state color | `rgb(255, 166, 43)` |
 | `$error` | Error/danger state color | `rgb(186, 60, 91)` |
+| `$border` | Border of a focused widget (`$primary`) | `rgb(1, 120, 212)` |
+| `$border-blurred` | Border of an unfocused widget (`$surface` darkened, as Textual computes it) | `rgb(25, 25, 25)` |
 
 Each variable also supports shade suffixes:
 
@@ -509,32 +533,40 @@ This applies to all 10 base variables (e.g., `$accent-lighten-2`, `$error-darken
 
 ## Built-in Widget Defaults
 
-The framework applies these default styles at the lowest priority. Your stylesheets always override them.
+The framework applies these defaults in a tier below your stylesheets: any rule of yours wins over them, whatever its specificity (Textual's DEFAULT_CSS works the same way). Input follows Textual's DEFAULT_CSS; the other widgets are being brought in line.
 
 ```css
-Button        { border: heavy; min-width: 16; height: 3; text-align: center; }
-Checkbox      { height: 1; }
-Collapsible   { min-height: 1; }
-DataTable     { border: rounded; min-height: 5; }
-Footer        { height: 1; flex-shrink: 0; }
-Header        { height: 1; flex-shrink: 0; }
-Horizontal    { layout-direction: horizontal; }
-Input         { border: rounded; height: 3; }
-Label         { min-height: 1; }
-ListView      { min-height: 3; flex-grow: 1; }
-Log           { min-height: 3; flex-grow: 1; }
-Markdown      { min-height: 3; }
-Placeholder   { border: rounded; min-height: 3; min-width: 10; }
-ProgressBar   { height: 1; }
-RadioButton   { height: 1; }
-RadioSet      { layout-direction: vertical; }
-ScrollView    { overflow: auto; }
-Select        { border: rounded; height: 3; }
-Sparkline     { height: 1; }
-Switch        { height: 1; }
+Button { border: mcgugan-box; min-width: 16; height: 3; text-align: center; }
+Button.primary { color: $primary; }
+Button.warning { color: $warning; }
+Button.error { color: $error; }
+Button.success { color: $success; }
+Checkbox { height: 1; }
+Collapsible { min-height: 1; }
+DataTable { border: mcgugan-box; min-height: 5; }
+DirectoryTree { border: rounded; min-height: 5; flex-grow: 1; }
+Footer { height: 1; flex-shrink: 0; }
+Header { height: 1; flex-shrink: 0; }
+Horizontal { layout-direction: horizontal; }
+Input { background: $surface; color: $foreground; padding: 0 2; border: tall $border-blurred; width: 100%; height: 3; }
+Input:focus { border: tall $border; background-tint: $foreground 5%; }
+Label { min-height: 1; }
+ListView { min-height: 3; flex-grow: 1; }
+Log { min-height: 3; flex-grow: 1; }
+Markdown { min-height: 3; }
+MaskedInput { background: $surface; color: $foreground; padding: 0 2; border: tall $border-blurred; width: 100%; height: 3; }
+MaskedInput:focus { border: tall $border; background-tint: $foreground 5%; }
+Placeholder { border: rounded; min-height: 3; min-width: 10; }
+ProgressBar { height: 1; }
+RadioButton { height: 1; }
+RadioSet { layout-direction: vertical; }
+ScrollView { overflow: auto; }
+Select { border: mcgugan-box; height: 3; }
+Sparkline { height: 1; }
+Switch { height: 1; }
 TabbedContent { min-height: 3; layout-direction: vertical; }
-TabBar        { height: 1; }
-TextArea      { border: rounded; min-height: 5; }
-Tree          { border: rounded; min-height: 5; }
-Vertical      { layout-direction: vertical; }
+TabBar { height: 1; }
+TextArea { border: mcgugan-box; min-height: 5; }
+Tree { border: mcgugan-box; min-height: 5; }
+Vertical { layout-direction: vertical; }
 ```

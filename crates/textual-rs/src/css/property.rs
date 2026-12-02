@@ -233,6 +233,26 @@ fn parse_property_value<'i>(
                 Ok(Some(TcssValue::Color(parse_color(input)?)))
             }
         }
+        "background-tint" => {
+            let var = try_parse_variable(input);
+            let color = match var {
+                Some(_) => None,
+                None => Some(parse_color(input)?),
+            };
+            let amount = match input.next() {
+                Ok(&Token::Percentage { unit_value, .. }) => unit_value.clamp(0.0, 1.0),
+                other => {
+                    return Err(location.new_custom_error(PropertyParseError::InvalidValue(
+                        format!("background-tint needs a percentage, got {other:?}"),
+                    )))
+                }
+            };
+            Ok(Some(match (var, color) {
+                (Some(name), _) => TcssValue::TintWithVariable(name, amount),
+                (None, Some(c)) => TcssValue::Tint(c, amount),
+                (None, None) => unreachable!(),
+            }))
+        }
         "border" => {
             let name = input.expect_ident_cloned().map_err(|e| {
                 location.new_custom_error(PropertyParseError::InvalidValue(format!("{:?}", e)))
@@ -240,12 +260,24 @@ fn parse_property_value<'i>(
             let style = match name.as_ref() {
                 "none" => BorderStyle::None,
                 "solid" => BorderStyle::Solid,
-                "rounded" => BorderStyle::Rounded,
+                "round" | "rounded" => BorderStyle::Rounded,
                 "heavy" => BorderStyle::Heavy,
                 "double" => BorderStyle::Double,
                 "ascii" => BorderStyle::Ascii,
                 "tall" => BorderStyle::Tall,
-                "inner" | "mcgugan" | "mcgugan-box" => BorderStyle::McguganBox,
+                "mcgugan" | "mcgugan-box" => BorderStyle::McguganBox,
+                "blank" => BorderStyle::Blank,
+                "hidden" => BorderStyle::Hidden,
+                "dashed" => BorderStyle::Dashed,
+                "inner" => BorderStyle::Inner,
+                "outer" => BorderStyle::Outer,
+                "thick" => BorderStyle::Thick,
+                "block" => BorderStyle::Block,
+                "hkey" => BorderStyle::Hkey,
+                "vkey" => BorderStyle::Vkey,
+                "panel" => BorderStyle::Panel,
+                "tab" => BorderStyle::Tab,
+                "wide" => BorderStyle::Wide,
                 other => {
                     return Err(location.new_custom_error(PropertyParseError::InvalidValue(
                         format!("unknown border style: {}", other),
