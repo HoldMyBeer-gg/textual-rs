@@ -119,7 +119,7 @@ Or add manually to `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.3"
+textual-rs = "0.7"
 ```
 
 ```rust
