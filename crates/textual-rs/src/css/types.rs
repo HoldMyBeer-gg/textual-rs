@@ -37,6 +37,15 @@ pub enum LayoutDirection {
     Horizontal,
 }
 
+/// One edge of a border: its style and colour (`None` uses `color`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BorderEdge {
+    /// How the edge is drawn.
+    pub style: BorderStyle,
+    /// The edge's colour.
+    pub color: Option<TcssColor>,
+}
+
 /// Border rendering style for widgets. The names and drawing follow Python
 /// Textual's border types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +238,9 @@ pub struct ComputedStyle {
     pub border_title: Option<String>,
     /// Border colour, from `border: <style> <colour>`. `None` uses `color`.
     pub border_color: Option<TcssColor>,
+    /// Per-edge borders (`border-top`, `border-right`, `border-bottom`,
+    /// `border-left`), in that order. `None` follows `border`.
+    pub border_edges: [Option<BorderEdge>; 4],
     /// Foreground text color.
     pub color: TcssColor,
     /// Background fill color.
@@ -282,6 +294,7 @@ impl Default for ComputedStyle {
             border: BorderStyle::None,
             border_title: None,
             border_color: None,
+            border_edges: [None; 4],
             color: TcssColor::Reset,
             background: TcssColor::Reset,
             background_tint: None,
@@ -379,6 +392,30 @@ pub struct Declaration {
 }
 
 impl ComputedStyle {
+    /// The border's edges, top, right, bottom, left: each edge's own
+    /// setting, or else `border` and `border-color`.
+    pub fn edges(&self) -> [BorderEdge; 4] {
+        self.border_edges.map(|e| {
+            e.unwrap_or(BorderEdge {
+                style: self.border,
+                color: self.border_color,
+            })
+        })
+    }
+
+    /// Whether any edge has a border.
+    pub fn has_border(&self) -> bool {
+        self.edges().iter().any(|e| e.style != BorderStyle::None)
+    }
+
+    /// Set every edge's colour (a border colour override such as focus).
+    pub fn set_border_color(&mut self, color: TcssColor) {
+        self.border_color = Some(color);
+        for e in self.border_edges.iter_mut().flatten() {
+            e.color = Some(color);
+        }
+    }
+
     /// Apply a list of CSS declarations to this style, overwriting any previously set properties.
     pub fn apply_declarations(&mut self, decls: &[Declaration]) {
         for decl in decls {
@@ -399,13 +436,35 @@ impl ComputedStyle {
                     }
                 }
                 "border" => match &decl.value {
-                    TcssValue::Border(b) => self.border = *b,
+                    TcssValue::Border(b) => {
+                        self.border = *b;
+                        self.border_edges = [None; 4];
+                    }
                     TcssValue::BorderWithColor(b, c) => {
                         self.border = *b;
                         self.border_color = Some(*c);
+                        self.border_edges = [None; 4];
                     }
                     _ => {}
                 },
+                side @ ("border-top" | "border-right" | "border-bottom" | "border-left") => {
+                    let edge = match &decl.value {
+                        TcssValue::Border(b) => BorderEdge {
+                            style: *b,
+                            color: None,
+                        },
+                        TcssValue::BorderWithColor(b, c) => BorderEdge {
+                            style: *b,
+                            color: Some(*c),
+                        },
+                        _ => continue,
+                    };
+                    let i = ["border-top", "border-right", "border-bottom", "border-left"]
+                        .iter()
+                        .position(|n| *n == side)
+                        .unwrap_or(0);
+                    self.border_edges[i] = Some(edge);
+                }
                 "border-title" => {
                     if let TcssValue::String(ref s) = decl.value {
                         self.border_title = Some(s.clone());

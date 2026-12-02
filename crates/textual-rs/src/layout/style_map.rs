@@ -53,7 +53,7 @@ pub fn taffy_style_from_computed(s: &ComputedStyle) -> taffy::Style {
         },
         padding: tcss_sides_to_rect_lp(s.padding),
         margin: tcss_sides_to_rect_lpa(s.margin),
-        border: tcss_border_to_rect(s.border),
+        border: tcss_border_to_rect(s),
         grid_template_columns: s
             .grid_columns
             .as_ref()
@@ -133,16 +133,19 @@ fn tcss_sides_to_rect_lpa(sides: Sides<f32>) -> taffy::geometry::Rect<LengthPerc
 
 /// Convert `BorderStyle` to `taffy::geometry::Rect<LengthPercentage>`.
 /// Non-None borders add 1 cell per side.
-fn tcss_border_to_rect(border: BorderStyle) -> taffy::geometry::Rect<LengthPercentage> {
-    let val = match border {
-        BorderStyle::None => 0.0,
-        _ => 1.0,
-    };
+fn tcss_border_to_rect(s: &ComputedStyle) -> taffy::geometry::Rect<LengthPercentage> {
+    let [top, right, bottom, left] = s.edges().map(|e| {
+        LengthPercentage::length(if e.style == BorderStyle::None {
+            0.0
+        } else {
+            1.0
+        })
+    });
     taffy::geometry::Rect {
-        left: LengthPercentage::length(val),
-        right: LengthPercentage::length(val),
-        top: LengthPercentage::length(val),
-        bottom: LengthPercentage::length(val),
+        left,
+        right,
+        top,
+        bottom,
     }
 }
 

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Theme colours are now Python Textual's, computed the way Textual computes them. Minor bump: most themes' colours change, some a level and some (textual-light, panels) visibly.
 
 ### Added
+- `border-top`, `border-right`, `border-bottom` and `border-left`, each with its own style and colour, drawn edge by edge as Textual draws them (a lone top or bottom edge spans the full width). `border` resets all four. Textual's Button uses these
 - All 19 of Textual's built-in themes (all but `textual-ansi`), generated from Textual's own definitions by `scripts/gen_textual_themes.py`: adds monokai, flexoki, the catppuccin latte, frappe and macchiato variants, solarized light and dark, the three rose-pine themes and atom-one dark and light
 - Every colour variable Textual's `ColorSystem` generates: `$text-primary` and its family, `$primary-muted` and its family, `$foreground-muted`, `$boost`, `$surface-active`, `$block-cursor-*`, `$scrollbar*`, `$footer-*`, `$input-*`, `$markdown-h1-color` and the rest, plus theme overrides such as catppuccin's `$border`
 - `css::design`, a port of Textual's colour system (`Color`, `ColorSystem`), and `Theme::from_color_system` / `Theme::color_system` to go between the two

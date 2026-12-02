@@ -359,6 +359,13 @@ Input { border: tall #4a4a5a; }
 Input { border: tall $border-blurred; }
 ```
 
+`border-top`, `border-right`, `border-bottom` and `border-left` set one edge each, with the same values. Each edge is drawn from its own style; a top or bottom edge without side borders runs the full width. A later `border` resets all four.
+
+```css
+/* Textual's Button: a light line above, a dark one below */
+Button { border: none; border-top: tall $surface-lighten-1; border-bottom: tall $surface-darken-1; }
+```
+
 ### Border Styles
 
 The styles are Python Textual's, drawn from its border tables cell by cell. Some cells stand on the widget's background and some on its parent's (what was painted under the widget), so `tall`, `wide`, `inner` and the other block borders join the widget to its surroundings without gaps.

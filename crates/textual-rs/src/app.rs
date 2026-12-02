@@ -1758,24 +1758,24 @@ fn render_widget_tree(
                     if let Some((r, g, b)) = widget_border_override {
                         // Widget override takes highest priority (invalid state)
                         let mut override_cs = cs.clone();
-                        override_cs.border_color = Some(TcssColor::Rgb(r, g, b));
+                        override_cs.set_border_color(TcssColor::Rgb(r, g, b));
                         paint_chrome_with_caps(&override_cs, rect, frame.buffer_mut(), has_unicode)
                     } else if is_focused
-                        && cs.border != TcssBorder::None
+                        && cs.has_border()
                         && ctx.focus_border_styled.get(id).copied().unwrap_or(false)
                     {
                         // A :focus rule set this border: draw it as styled.
                         paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)
-                    } else if is_focused && cs.border != TcssBorder::None {
+                    } else if is_focused && cs.has_border() {
                         // Focused widget WITH border — upgrade border color to accent
                         let mut focused_cs = cs.clone();
-                        focused_cs.border_color = Some(TcssColor::Rgb(0, 255, 163)); // accent green
-                                                                                     // Keep tall/mcgugan borders as-is; upgrade others to heavy
+                        focused_cs.set_border_color(TcssColor::Rgb(0, 255, 163)); // accent green
+                                                                                  // Keep tall/mcgugan borders as-is; upgrade others to heavy
                         if cs.border != TcssBorder::Tall && cs.border != TcssBorder::McguganBox {
                             focused_cs.border = TcssBorder::Heavy;
                         }
                         paint_chrome_with_caps(&focused_cs, rect, frame.buffer_mut(), has_unicode)
-                    } else if is_focused && cs.border == TcssBorder::None {
+                    } else if is_focused && !cs.has_border() {
                         // Focused widget WITHOUT border — subtle left-edge accent bar.
                         // Don't tint the entire foreground (jarring on large content areas like Log).
                         let content =
@@ -1790,10 +1790,10 @@ fn render_widget_tree(
                             }
                         }
                         content
-                    } else if is_hovered && cs.border != TcssBorder::None {
+                    } else if is_hovered && cs.has_border() {
                         // Hovered widget — lighten the border color for subtle feedback
                         let mut hover_cs = cs.clone();
-                        hover_cs.border_color = Some(TcssColor::Rgb(100, 180, 255)); // light blue hover tint
+                        hover_cs.set_border_color(TcssColor::Rgb(100, 180, 255)); // light blue hover tint
                         paint_chrome_with_caps(&hover_cs, rect, frame.buffer_mut(), has_unicode)
                     } else {
                         paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)

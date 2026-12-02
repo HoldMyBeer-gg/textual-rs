@@ -253,7 +253,7 @@ fn parse_property_value<'i>(
                 (None, None) => unreachable!(),
             }))
         }
-        "border" => {
+        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {
             let name = input.expect_ident_cloned().map_err(|e| {
                 location.new_custom_error(PropertyParseError::InvalidValue(format!("{:?}", e)))
             })?;
