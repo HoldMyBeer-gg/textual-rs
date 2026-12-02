@@ -631,10 +631,12 @@ mod tests {
             assert!(errors.is_empty(), "errors for {}: {:?}", var_name, errors);
 
             let style = resolve_cascade(id, &[stylesheet], &ctx);
+            // Textual's $name is the base colour through Lab at shade 0,
+            // which can be a level off the base itself.
             assert_eq!(
-                style.color,
-                TcssColor::Rgb(expected_rgb.0, expected_rgb.1, expected_rgb.2),
-                "variable ${} should resolve to {:?}",
+                Some(style.color),
+                theme.resolve(var_name),
+                "variable ${} near {:?}",
                 var_name,
                 expected_rgb
             );

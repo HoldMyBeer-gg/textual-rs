@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
+Theme colours are now Python Textual's, computed the way Textual computes them. Minor bump: most themes' colours change, some a level and some (textual-light, panels) visibly.
+
+### Added
+- All 19 of Textual's built-in themes (all but `textual-ansi`), generated from Textual's own definitions by `scripts/gen_textual_themes.py`: adds monokai, flexoki, the catppuccin latte, frappe and macchiato variants, solarized light and dark, the three rose-pine themes and atom-one dark and light
+- Every colour variable Textual's `ColorSystem` generates: `$text-primary` and its family, `$primary-muted` and its family, `$foreground-muted`, `$boost`, `$surface-active`, `$block-cursor-*`, `$scrollbar*`, `$footer-*`, `$input-*`, `$markdown-h1-color` and the rest, plus theme overrides such as catppuccin's `$border`
+- `css::design`, a port of Textual's colour system (`Color`, `ColorSystem`), and `Theme::from_color_system` / `Theme::color_system` to go between the two
+
+### Changed
+- Shades (`-lighten-N`, `-darken-N`) move lightness in CIE-Lab as Textual does, not in HSL, and every variable matches Textual's value exactly for every built-in theme (checked against Textual's own output)
+- `$panel` adds Textual's boost on dark themes (textual-dark `#242F38`, was `#1B2730`), and the built-in themes take Textual's definitions: textual-light is Textual's (primary `#004578`, background `#E0E0E0`), tokyo-night, gruvbox and catppuccin-mocha change primary
+- `catppuccin` is now named `catppuccin-mocha`; `theme_by_name("catppuccin")` still finds it
+
 ## [0.8.0] - 2026-12-02
 
 Widgets start to look like Python Textual's, beginning with Input. Minor bump: border colours, `inner`, padding and the defaults tier all change what existing stylesheets draw.

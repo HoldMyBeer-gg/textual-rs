@@ -1,7 +1,8 @@
 //! Built-in themes and theme variable resolution for TCSS color values.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
+use super::design::{Color, ColorSystem};
 use super::types::TcssColor;
 
 /// Convert RGB (0-255) to HSL (H: 0-360, S: 0.0-1.0, L: 0.0-1.0).
@@ -140,332 +141,194 @@ impl Theme {
     /// (`"primary-lighten-2"`, `"accent-darken-1"`).
     /// Checks `variables` HashMap first for user overrides.
     pub fn resolve(&self, name: &str) -> Option<TcssColor> {
-        // Check user overrides first
         if let Some(color) = self.variables.get(name) {
             return Some(*color);
         }
+        let generated = self.generated();
+        tcss_from_textual(generated.get(name)?)
+    }
 
-        // Try to parse shade suffix: "base-lighten-N" or "base-darken-N"
-        let (base_name, shade_delta) = if let Some(rest) = name.strip_suffix("-lighten-1") {
-            (rest, Some(1))
-        } else if let Some(rest) = name.strip_suffix("-lighten-2") {
-            (rest, Some(2))
-        } else if let Some(rest) = name.strip_suffix("-lighten-3") {
-            (rest, Some(3))
-        } else if let Some(rest) = name.strip_suffix("-darken-1") {
-            (rest, Some(-1))
-        } else if let Some(rest) = name.strip_suffix("-darken-2") {
-            (rest, Some(-2))
-        } else if let Some(rest) = name.strip_suffix("-darken-3") {
-            (rest, Some(-3))
-        } else {
-            (name, None)
+    /// This theme as Textual's colour system takes it.
+    pub fn color_system(&self) -> ColorSystem {
+        let hex = |(r, g, b): (u8, u8, u8)| Color::rgb(r.into(), g.into(), b.into()).hex();
+        ColorSystem {
+            primary: hex(self.primary),
+            secondary: Some(hex(self.secondary)),
+            warning: Some(hex(self.warning)),
+            error: Some(hex(self.error)),
+            success: Some(hex(self.success)),
+            accent: Some(hex(self.accent)),
+            foreground: Some(hex(self.foreground)),
+            background: Some(hex(self.background)),
+            surface: Some(hex(self.surface)),
+            panel: Some(hex(self.panel)),
+            boost: None,
+            dark: self.dark,
+            luminosity_spread: self.luminosity_spread,
+            text_alpha: 0.95,
+            variables: self
+                .variables
+                .iter()
+                .filter_map(|(k, c)| Some((k.clone(), tcss_hex(c)?)))
+                .collect(),
+        }
+    }
+
+    /// Build a theme from a Textual colour-system definition.
+    pub fn from_color_system(name: &str, system: &ColorSystem) -> Theme {
+        let bases = system.bases();
+        let rgb = |c: Color| {
+            let c = c.clamped();
+            (c.r as u8, c.g as u8, c.b as u8)
         };
-
-        // Variables Textual's ColorSystem derives from the base colours.
-        match name {
-            // The border colour for focused widgets which have a border.
-            "border" => {
-                let (r, g, b) = self.primary;
-                return Some(TcssColor::Rgb(r, g, b));
-            }
-            "border-blurred" => {
-                let (r, g, b) = textual_darken(self.surface, 0.025);
-                return Some(TcssColor::Rgb(r, g, b));
-            }
-            _ => {}
+        Theme {
+            name: name.to_string(),
+            primary: rgb(bases.primary),
+            secondary: rgb(bases.secondary),
+            accent: rgb(bases.accent),
+            surface: rgb(bases.surface),
+            panel: rgb(bases.panel),
+            background: rgb(bases.background),
+            foreground: rgb(bases.foreground),
+            success: rgb(bases.success),
+            warning: rgb(bases.warning),
+            error: rgb(bases.error),
+            dark: system.dark,
+            luminosity_spread: system.luminosity_spread,
+            variables: system
+                .variables
+                .iter()
+                .filter_map(|(k, v)| Some((k.clone(), tcss_from_textual(v)?)))
+                .collect(),
         }
+    }
 
-        // Look up the base color from struct fields
-        let base_rgb = match base_name {
-            "primary" => Some(self.primary),
-            "secondary" => Some(self.secondary),
-            "accent" => Some(self.accent),
-            "surface" => Some(self.surface),
-            "panel" => Some(self.panel),
-            "background" => Some(self.background),
-            "foreground" => Some(self.foreground),
-            "success" => Some(self.success),
-            "warning" => Some(self.warning),
-            "error" => Some(self.error),
-            _ => None,
-        }?;
-
-        let base_color = TcssColor::Rgb(base_rgb.0, base_rgb.1, base_rgb.2);
-
-        match shade_delta {
-            None => Some(base_color),
-            Some(n) => {
-                let step = self.luminosity_spread / 2.0;
-                let delta = n as f64 * step;
-                Some(lighten_color(base_color, delta))
-            }
+    /// Every variable Textual would generate for this theme, cached per
+    /// distinct theme.
+    fn generated(&self) -> std::rc::Rc<BTreeMap<String, String>> {
+        thread_local! {
+            static CACHE: std::cell::RefCell<HashMap<String, std::rc::Rc<BTreeMap<String, String>>>> =
+                Default::default();
         }
+        let system = self.color_system();
+        let mut vars: Vec<_> = system.variables.iter().collect();
+        vars.sort();
+        let key = format!(
+            "{} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {:?}",
+            system.primary,
+            system.secondary,
+            system.warning,
+            system.error,
+            system.success,
+            system.accent,
+            system.foreground,
+            system.background,
+            system.surface,
+            system.panel,
+            system.dark,
+            system.luminosity_spread,
+            vars
+        );
+        CACHE.with(|cache| {
+            cache
+                .borrow_mut()
+                .entry(key)
+                .or_insert_with(|| std::rc::Rc::new(system.generate()))
+                .clone()
+        })
     }
 }
 
-/// Darken a colour by `amount` (0 to 1) of L* in CIE-Lab, exactly as Python
-/// Textual's `Color.darken` does (negative lightens). Textual derives theme
-/// variables such as `$border-blurred` this way.
-pub(crate) fn textual_darken(rgb: (u8, u8, u8), amount: f64) -> (u8, u8, u8) {
-    let lin = |c: u8| {
-        let c = f64::from(c) / 255.0;
-        if c > 0.04045 {
-            ((c + 0.055) / 1.055).powf(2.4)
-        } else {
-            c / 12.92
-        }
-    };
-    let (r, g, b) = (lin(rgb.0), lin(rgb.1), lin(rgb.2));
-    let x = (r * 41.24 + g * 35.76 + b * 18.05) / 95.047;
-    let y = (r * 21.26 + g * 71.52 + b * 7.22) / 100.0;
-    let z = (r * 1.93 + g * 11.92 + b * 95.05) / 108.883;
-    let off = 16.0 / 116.0;
-    let f = |t: f64| {
-        if t > 0.008856 {
-            t.powf(1.0 / 3.0)
-        } else {
-            7.787 * t + off
-        }
-    };
-    let (x, y, z) = (f(x), f(y), f(z));
-    let (l, a, bb) = (
-        116.0 * y - 16.0 - amount * 100.0,
-        500.0 * (x - y),
-        200.0 * (y - z),
-    );
-
-    let y = (l + 16.0) / 116.0;
-    let x = a / 500.0 + y;
-    let z = y - bb / 200.0;
-    let cut = 0.2068930344;
-    let y = if y > cut {
-        y.powi(3)
+/// A colour Textual writes as `#RRGGBB`, `#RRGGBBAA`, or `#RRGGBB N%`.
+/// Anything else (`auto 87%`, a text style) is not a plain colour.
+fn tcss_from_textual(value: &str) -> Option<TcssColor> {
+    let mut parts = value.split_whitespace();
+    let mut c = Color::parse(parts.next()?)?;
+    if let Some(pct) = parts.next() {
+        c.a = pct.strip_suffix('%')?.parse::<f64>().ok()? / 100.0;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    let c = c.clamped();
+    let (r, g, b) = (c.r as u8, c.g as u8, c.b as u8);
+    Some(if c.a == 1.0 {
+        TcssColor::Rgb(r, g, b)
     } else {
-        (y - off) / 7.787
-    };
-    let x = if x > cut {
-        0.95047 * x.powi(3)
-    } else {
-        0.122059 * (x - off)
-    };
-    let z = if z > cut {
-        1.08883 * z.powi(3)
-    } else {
-        0.139827 * (z - off)
-    };
-    let r = x * 3.2406 + y * -1.5372 + z * -0.4986;
-    let g = x * -0.9689 + y * 1.8758 + z * 0.0415;
-    let b = x * 0.0557 + y * -0.2040 + z * 1.0570;
-    let gamma = |c: f64| {
-        let c = if c > 0.0031308 {
-            1.055 * c.powf(1.0 / 2.4) - 0.055
-        } else {
-            12.92 * c
-        };
-        // Python's int() truncates toward zero; then clamped.
-        (c * 255.0).trunc().clamp(0.0, 255.0) as u8
-    };
-    (gamma(r), gamma(g), gamma(b))
+        TcssColor::Rgba(r, g, b, (c.a * 255.0) as u8)
+    })
 }
 
-/// Blend two RGB colors: result = a * (1 - factor) + b * factor
-fn blend_rgb(a: (u8, u8, u8), b: (u8, u8, u8), factor: f64) -> (u8, u8, u8) {
-    let r = (a.0 as f64 * (1.0 - factor) + b.0 as f64 * factor).round() as u8;
-    let g = (a.1 as f64 * (1.0 - factor) + b.1 as f64 * factor).round() as u8;
-    let b_val = (a.2 as f64 * (1.0 - factor) + b.2 as f64 * factor).round() as u8;
-    (r, g, b_val)
+fn tcss_hex(c: &TcssColor) -> Option<String> {
+    match *c {
+        TcssColor::Rgb(r, g, b) => Some(Color::rgb(r.into(), g.into(), b.into()).hex()),
+        TcssColor::Rgba(r, g, b, a) => Some(
+            Color::rgb(r.into(), g.into(), b.into())
+                .with_alpha(f64::from(a) / 255.0)
+                .hex(),
+        ),
+        _ => None,
+    }
 }
 
 /// Returns the default dark theme matching Python Textual's `textual-dark` palette.
 pub fn default_dark_theme() -> Theme {
-    let primary = (1, 120, 212);
-    let surface = (30, 30, 30);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "textual-dark".to_string(),
-        primary,
-        secondary: (0, 69, 120),
-        accent: (255, 166, 43),
-        surface,
-        panel,
-        background: (18, 18, 18),
-        foreground: (224, 224, 224),
-        success: (78, 191, 113),
-        warning: (255, 166, 43),
-        error: (186, 60, 91),
-        dark: true,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("textual-dark")
 }
 
 /// Returns the default light theme matching Python Textual's `textual-light` palette.
 pub fn default_light_theme() -> Theme {
-    let primary = (0, 120, 212);
-    let surface = (242, 242, 242);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "textual-light".to_string(),
-        primary,
-        secondary: (26, 95, 180),
-        accent: (214, 122, 0),
-        surface,
-        panel,
-        background: (255, 255, 255),
-        foreground: (36, 36, 36),
-        success: (22, 128, 57),
-        warning: (214, 122, 0),
-        error: (196, 43, 28),
-        dark: false,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("textual-light")
 }
 
 /// Tokyo Night color scheme — a clean, dark theme inspired by Tokyo at night.
 pub fn tokyo_night_theme() -> Theme {
-    let bg = (26, 27, 38);
-    let primary = (122, 162, 247);
-    let surface = (36, 40, 59);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "tokyo-night".to_string(),
-        primary,
-        secondary: (125, 207, 255),
-        accent: (187, 154, 247),
-        surface,
-        panel,
-        background: bg,
-        foreground: (192, 202, 245),
-        success: (115, 218, 202),
-        warning: (224, 175, 104),
-        error: (247, 118, 142),
-        dark: true,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("tokyo-night")
 }
 
 /// Nord color scheme — an arctic, north-bluish clean palette.
 pub fn nord_theme() -> Theme {
-    let bg = (46, 52, 64);
-    let primary = (136, 192, 208);
-    let surface = (59, 66, 82);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "nord".to_string(),
-        primary,
-        secondary: (129, 161, 193),
-        accent: (235, 203, 139),
-        surface,
-        panel,
-        background: bg,
-        foreground: (236, 239, 244),
-        success: (163, 190, 140),
-        warning: (235, 203, 139),
-        error: (191, 97, 106),
-        dark: true,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("nord")
 }
 
 /// Gruvbox Dark color scheme — retro groove with warm earth tones.
 pub fn gruvbox_dark_theme() -> Theme {
-    let bg = (40, 40, 40);
-    let primary = (69, 133, 136);
-    let surface = (50, 48, 47);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "gruvbox".to_string(),
-        primary,
-        secondary: (131, 165, 152),
-        accent: (215, 153, 33),
-        surface,
-        panel,
-        background: bg,
-        foreground: (235, 219, 178),
-        success: (152, 151, 26),
-        warning: (215, 153, 33),
-        error: (204, 36, 29),
-        dark: true,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("gruvbox")
 }
 
 /// Dracula color scheme — a dark theme with vibrant colors.
 pub fn dracula_theme() -> Theme {
-    let bg = (40, 42, 54);
-    let primary = (189, 147, 249);
-    let surface = (68, 71, 90);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "dracula".to_string(),
-        primary,
-        secondary: (139, 233, 253),
-        accent: (255, 121, 198),
-        surface,
-        panel,
-        background: bg,
-        foreground: (248, 248, 242),
-        success: (80, 250, 123),
-        warning: (241, 250, 140),
-        error: (255, 85, 85),
-        dark: true,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("dracula")
 }
 
 /// Catppuccin Mocha color scheme — a soothing pastel theme for the high-spirited.
 pub fn catppuccin_mocha_theme() -> Theme {
-    let bg = (30, 30, 46);
-    let primary = (137, 180, 250);
-    let surface = (49, 50, 68);
-    let panel = blend_rgb(surface, primary, 0.1);
-
-    Theme {
-        name: "catppuccin".to_string(),
-        primary,
-        secondary: (116, 199, 236),
-        accent: (245, 194, 231),
-        surface,
-        panel,
-        background: bg,
-        foreground: (205, 214, 244),
-        success: (166, 227, 161),
-        warning: (249, 226, 175),
-        error: (243, 139, 168),
-        dark: true,
-        luminosity_spread: 0.15,
-        variables: HashMap::new(),
-    }
+    textual_theme("catppuccin-mocha")
 }
 
 /// Returns all built-in themes (dark, light, and named community themes).
 pub fn builtin_themes() -> Vec<Theme> {
-    vec![
-        default_dark_theme(),
-        default_light_theme(),
-        tokyo_night_theme(),
-        nord_theme(),
-        gruvbox_dark_theme(),
-        dracula_theme(),
-        catppuccin_mocha_theme(),
-    ]
+    super::textual_themes::textual_themes()
+        .iter()
+        .map(|(name, system)| Theme::from_color_system(name, system))
+        .collect()
 }
 
-/// Look up a built-in theme by name.
+fn textual_theme(name: &str) -> Theme {
+    theme_by_name(name).expect("a built-in Textual theme")
+}
+
+/// Look up a built-in theme by name (`catppuccin` is `catppuccin-mocha`).
 pub fn theme_by_name(name: &str) -> Option<Theme> {
-    builtin_themes().into_iter().find(|t| t.name == name)
+    let name = if name == "catppuccin" {
+        "catppuccin-mocha"
+    } else {
+        name
+    };
+    super::textual_themes::textual_themes()
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(n, system)| Theme::from_color_system(n, system))
 }
 
 #[cfg(test)]
@@ -538,11 +401,9 @@ mod tests {
     #[test]
     fn default_dark_theme_panel_blend() {
         let theme = default_dark_theme();
-        // panel = surface * 0.9 + primary * 0.1
-        // r = 30*0.9 + 1*0.1 = 27.1 -> 27
-        // g = 30*0.9 + 120*0.1 = 39.0 -> 39
-        // b = 30*0.9 + 212*0.1 = 48.2 -> 48
-        assert_eq!(theme.panel, (27, 39, 48));
+        // Textual: surface blended 10% toward primary, then boost (white
+        // at 4%) composited over it: #242F38.
+        assert_eq!(theme.panel, (0x24, 0x2F, 0x38));
     }
 
     // --- Resolve base names ---
@@ -557,9 +418,12 @@ mod tests {
     fn resolve_all_base_names() {
         let theme = default_dark_theme();
         assert_eq!(theme.resolve("secondary"), Some(TcssColor::Rgb(0, 69, 120)));
-        assert_eq!(theme.resolve("accent"), Some(TcssColor::Rgb(255, 166, 43)));
+        assert_eq!(theme.resolve("accent"), Some(TcssColor::Rgb(254, 166, 43)));
         assert_eq!(theme.resolve("surface"), Some(TcssColor::Rgb(30, 30, 30)));
-        assert_eq!(theme.resolve("panel"), Some(TcssColor::Rgb(27, 39, 48)));
+        assert_eq!(
+            theme.resolve("panel"),
+            Some(TcssColor::Rgb(0x24, 0x2F, 0x38))
+        );
         assert_eq!(
             theme.resolve("background"),
             Some(TcssColor::Rgb(18, 18, 18))
@@ -569,8 +433,8 @@ mod tests {
             Some(TcssColor::Rgb(224, 224, 224))
         );
         assert_eq!(theme.resolve("success"), Some(TcssColor::Rgb(78, 191, 113)));
-        assert_eq!(theme.resolve("warning"), Some(TcssColor::Rgb(255, 166, 43)));
-        assert_eq!(theme.resolve("error"), Some(TcssColor::Rgb(186, 60, 91)));
+        assert_eq!(theme.resolve("warning"), Some(TcssColor::Rgb(254, 166, 43)));
+        assert_eq!(theme.resolve("error"), Some(TcssColor::Rgb(185, 60, 91)));
     }
 
     #[test]
@@ -585,12 +449,12 @@ mod tests {
         );
         // Textual's values for other surfaces (nord, gruvbox).
         assert_eq!(
-            textual_darken((0x3B, 0x42, 0x52), 0.025),
-            (0x35, 0x3C, 0x4C)
+            theme_by_name("nord").unwrap().resolve("border-blurred"),
+            Some(TcssColor::Rgb(0x35, 0x3C, 0x4C))
         );
         assert_eq!(
-            textual_darken((0x3C, 0x38, 0x36), 0.025),
-            (0x36, 0x32, 0x30)
+            theme_by_name("gruvbox").unwrap().resolve("border-blurred"),
+            Some(TcssColor::Rgb(0x36, 0x32, 0x30))
         );
     }
 
@@ -778,19 +642,20 @@ mod tests {
     fn default_light_theme_colors() {
         let theme = default_light_theme();
         assert_eq!(theme.name, "textual-light");
-        assert_eq!(theme.primary, (0, 120, 212));
-        assert_eq!(theme.background, (255, 255, 255));
-        assert_eq!(theme.foreground, (36, 36, 36));
+        assert_eq!(theme.primary, (0, 69, 120));
+        assert_eq!(theme.background, (224, 224, 224));
+        // No foreground in the definition: the background's inverse.
+        assert_eq!(theme.foreground, (31, 31, 31));
         assert!(!theme.dark);
     }
 
     #[test]
     fn light_theme_resolves_variables() {
         let theme = default_light_theme();
-        assert_eq!(theme.resolve("primary"), Some(TcssColor::Rgb(0, 120, 212)));
+        assert_eq!(theme.resolve("primary"), Some(TcssColor::Rgb(0, 69, 120)));
         assert_eq!(
             theme.resolve("background"),
-            Some(TcssColor::Rgb(255, 255, 255))
+            Some(TcssColor::Rgb(224, 224, 224))
         );
         assert!(theme.resolve("primary-lighten-1").is_some());
     }
@@ -802,7 +667,7 @@ mod tests {
         let theme = tokyo_night_theme();
         assert_eq!(theme.name, "tokyo-night");
         assert_eq!(theme.background, (26, 27, 38));
-        assert_eq!(theme.primary, (122, 162, 247));
+        assert_eq!(theme.primary, (0xBB, 0x9A, 0xF7));
         assert!(theme.dark);
     }
 
@@ -820,7 +685,7 @@ mod tests {
         let theme = gruvbox_dark_theme();
         assert_eq!(theme.name, "gruvbox");
         assert_eq!(theme.background, (40, 40, 40));
-        assert_eq!(theme.primary, (69, 133, 136));
+        assert_eq!(theme.primary, (0x85, 0xA5, 0x98));
         assert!(theme.dark);
     }
 
@@ -836,9 +701,13 @@ mod tests {
     #[test]
     fn catppuccin_mocha_theme_colors() {
         let theme = catppuccin_mocha_theme();
-        assert_eq!(theme.name, "catppuccin");
-        assert_eq!(theme.background, (30, 30, 46));
-        assert_eq!(theme.primary, (137, 180, 250));
+        assert_eq!(theme.name, "catppuccin-mocha");
+        assert_eq!(theme.background, (0x18, 0x18, 0x25));
+        assert_eq!(theme.primary, (0xF5, 0xC2, 0xE7));
+        assert_eq!(
+            theme_by_name("catppuccin").unwrap().name,
+            "catppuccin-mocha"
+        );
         assert!(theme.dark);
     }
 
@@ -847,7 +716,8 @@ mod tests {
     #[test]
     fn builtin_themes_count() {
         let themes = builtin_themes();
-        assert_eq!(themes.len(), 7);
+        // Textual's built-in themes, less textual-ansi.
+        assert_eq!(themes.len(), 19);
     }
 
     #[test]

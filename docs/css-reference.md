@@ -499,7 +499,7 @@ MyWidget {
 }
 ```
 
-The step size is controlled by the theme's `luminosity_spread` (default 0.15). Each level adjusts luminosity by `spread / 2`.
+The step size is controlled by the theme's `luminosity_spread` (default 0.15). Each level moves lightness (L* in CIE-Lab, as Textual does) by `spread / 2`.
 
 ---
 
@@ -511,14 +511,14 @@ All built-in themes provide these variables:
 |----------|---------------|---------------------|
 | `$primary` | Primary brand color, active elements | `rgb(1, 120, 212)` |
 | `$secondary` | Secondary/muted variant of primary | `rgb(0, 69, 120)` |
-| `$accent` | Accent/highlight color for emphasis | `rgb(255, 166, 43)` |
+| `$accent` | Accent/highlight color for emphasis | `rgb(254, 166, 43)` |
 | `$surface` | Elevated surface (cards, panels base) | `rgb(30, 30, 30)` |
-| `$panel` | Panel background (blended surface+primary) | `rgb(27, 39, 48)` |
+| `$panel` | Panel background (surface blended toward primary, plus boost) | `rgb(36, 47, 56)` |
 | `$background` | Page/screen background | `rgb(18, 18, 18)` |
 | `$foreground` | Default text color | `rgb(224, 224, 224)` |
 | `$success` | Success state color | `rgb(78, 191, 113)` |
-| `$warning` | Warning state color | `rgb(255, 166, 43)` |
-| `$error` | Error/danger state color | `rgb(186, 60, 91)` |
+| `$warning` | Warning state color | `rgb(254, 166, 43)` |
+| `$error` | Error/danger state color | `rgb(185, 60, 91)` |
 | `$border` | Border of a focused widget (`$primary`) | `rgb(1, 120, 212)` |
 | `$border-blurred` | Border of an unfocused widget (`$surface` darkened, as Textual computes it) | `rgb(25, 25, 25)` |
 
@@ -528,6 +528,8 @@ Each variable also supports shade suffixes:
 - `$primary-darken-1`, `$primary-darken-2`, `$primary-darken-3`
 
 This applies to all 10 base variables (e.g., `$accent-lighten-2`, `$error-darken-1`).
+
+Every other colour variable Textual's `ColorSystem` generates resolves too, with Textual's values: `$text-primary` (and `-secondary`, `-accent`, `-success`, `-warning`, `-error`), `$primary-muted` (and the same family), `$foreground-muted`, `$foreground-disabled`, `$boost`, `$surface-active`, `$block-cursor-background`, `$block-hover-background`, `$scrollbar` and its states, `$link-background-hover`, `$footer-background`, `$input-cursor-background`, `$input-selection-background`, `$markdown-h1-color` through `$markdown-h6-color`, `$button-foreground`. Variables Textual defines as `auto` contrast colours (`$text`, `$text-muted`, `$text-disabled`) are not supported yet. Colours with alpha (such as `$boost`) currently draw opaque.
 
 ---
 

@@ -8,7 +8,7 @@ Add textual-rs to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.8"
+textual-rs = "0.9"
 ```
 
 ### Minimal Application
@@ -652,7 +652,7 @@ insta::assert_display_snapshot!(test_app.backend());
 
 ## Themes
 
-textual-rs ships with 7 built-in themes. Press **Ctrl+T** at runtime to cycle through them.
+textual-rs ships with Python Textual's built-in themes (all but `textual-ansi`), generated from Textual's own definitions. Press **Ctrl+T** at runtime to cycle through them.
 
 ### Built-in Themes
 
@@ -660,30 +660,42 @@ textual-rs ships with 7 built-in themes. Press **Ctrl+T** at runtime to cycle th
 |------|-------|
 | `textual-dark` | Default dark theme (Textual's signature palette) |
 | `textual-light` | Light variant |
-| `tokyo-night` | Clean dark, inspired by Tokyo Night |
 | `nord` | Arctic, north-bluish palette |
 | `gruvbox` | Retro groove with warm earth tones |
+| `catppuccin-mocha` | Soothing pastel, dark (`catppuccin` also works) |
+| `catppuccin-latte` | Soothing pastel, light |
+| `catppuccin-frappe` | Soothing pastel, muted dark |
+| `catppuccin-macchiato` | Soothing pastel, medium dark |
 | `dracula` | Dark theme with vibrant colors |
-| `catppuccin` | Soothing pastel (Mocha variant) |
+| `tokyo-night` | Clean dark, inspired by Tokyo Night |
+| `monokai` | The classic editor palette |
+| `flexoki` | Warm, ink-on-paper colours |
+| `solarized-light` | Solarized, light |
+| `solarized-dark` | Solarized, dark |
+| `rose-pine` | Rosé Pine |
+| `rose-pine-moon` | Rosé Pine, moon variant |
+| `rose-pine-dawn` | Rosé Pine, light |
+| `atom-one-dark` | Atom One, dark |
+| `atom-one-light` | Atom One, light |
 
 ### Theme Variables
 
-All themes provide the same set of semantic color variables:
+All themes provide the same set of semantic color variables, computed exactly as Textual's `ColorSystem` computes them:
 
 | Variable | Default (textual-dark) |
 |----------|----------------------|
-| `$primary` | `#0178d4` |
+| `$primary` | `#0178D4` |
 | `$secondary` | `#004578` |
-| `$accent` | `#ffa62b` |
-| `$surface` | `#1e1e1e` |
-| `$panel` | blended surface+primary |
+| `$accent` | `#FEA62B` |
+| `$surface` | `#1E1E1E` |
+| `$panel` | `#242F38` (surface blended toward primary, plus boost) |
 | `$background` | `#121212` |
-| `$foreground` | `#e0e0e0` |
-| `$success` | `#4ebf71` |
-| `$warning` | `#ffa62b` |
-| `$error` | `#ba3c5b` |
+| `$foreground` | `#E0E0E0` |
+| `$success` | `#4EBF71` |
+| `$warning` | `#FEA62B` |
+| `$error` | `#B93C5B` |
 
-Each variable supports lighten/darken modifiers: `$primary-lighten-1` through `$primary-lighten-3`, `$primary-darken-1` through `$primary-darken-3`.
+Each variable supports lighten/darken modifiers: `$primary-lighten-1` through `$primary-lighten-3`, `$primary-darken-1` through `$primary-darken-3`. Textual's other colour variables work too: `$text-primary`, `$primary-muted`, `$border`, `$border-blurred`, `$surface-active`, `$scrollbar`, `$block-cursor-background`, `$footer-background` and the rest.
 
 ### Custom Themes
 
@@ -872,7 +884,7 @@ Box::new(ScrollRegion::new(Box::new(MessagePane { lines: vec![] })))
 With the `images` feature, the `Image` widget draws real pixels over the Kitty, Sixel or iTerm2 graphics protocols, and half blocks (two pixels per cell) everywhere else.
 
 ```toml
-textual-rs = { version = "0.8", features = ["images"] }
+textual-rs = { version = "0.9", features = ["images"] }
 ```
 
 ```rust
