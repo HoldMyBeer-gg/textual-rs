@@ -1,6 +1,7 @@
 //! Taffy layout bridge: synchronizes the widget tree into Taffy and maps results back to screen Rects.
 
 use super::style_map::taffy_style_from_computed;
+use crate::css::types::{BorderStyle, LayoutDirection, TcssDimension};
 use crate::widget::context::AppContext;
 use crate::widget::WidgetId;
 use ratatui::layout::Rect;
@@ -69,7 +70,33 @@ impl TaffyBridge {
         }
 
         let style = if let Some(cs) = ctx.computed_styles.get(id) {
-            taffy_style_from_computed(cs)
+            let mut style = taffy_style_from_computed(cs);
+            // width: auto on a widget that knows its content width: that
+            // width, plus padding and border, as in Textual; and in a
+            // vertical parent, no stretching across.
+            let content = ctx.arena.get(id).and_then(|w| w.content_width());
+            if let (TcssDimension::Auto, Some(w), None) = (cs.width, content, &cs.dock) {
+                let [_, right, _, left] = cs.edges().map(|e| {
+                    if e.style == BorderStyle::None {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                });
+                let width = f32::from(w) + cs.padding.left + cs.padding.right + left + right;
+                style.size.width = taffy::style::Dimension::length(width);
+                let vertical_parent = ctx
+                    .parent
+                    .get(id)
+                    .copied()
+                    .flatten()
+                    .and_then(|p| ctx.computed_styles.get(p))
+                    .is_none_or(|p| p.layout_direction == LayoutDirection::Vertical);
+                if vertical_parent {
+                    style.align_self = Some(taffy::style::AlignSelf::FlexStart);
+                }
+            }
+            style
         } else {
             Default::default()
         };

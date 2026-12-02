@@ -108,6 +108,11 @@ impl Widget for Button {
         true
     }
 
+    /// The label plus Textual's `line-pad: 1` on each side.
+    fn content_width(&self) -> Option<u16> {
+        Some(self.label.chars().count() as u16 + 2)
+    }
+
     fn classes(&self) -> &[&str] {
         match self.variant {
             ButtonVariant::Primary => &["primary"],
@@ -220,9 +225,10 @@ impl Widget for Button {
         let label_style = if is_pressed {
             // Single-frame "flash" — invert the label style for pressed feedback
             self.pressed.set(false);
-            base_style.add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            base_style.add_modifier(Modifier::REVERSED)
         } else {
-            base_style.add_modifier(Modifier::BOLD)
+            // Bold comes from the stylesheet (`text-style: bold`), as in Textual.
+            base_style
         };
         buf.set_string(x, y, &display, label_style);
     }

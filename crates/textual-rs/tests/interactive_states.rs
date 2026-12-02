@@ -75,14 +75,26 @@ impl Widget for ListScreen {
 }
 
 /// Screen with a single focusable button (for focus indicator test with styled borders).
-struct FocusableButtonScreen;
-impl Widget for FocusableButtonScreen {
+/// A focusable widget no built-in `:focus` rule applies to.
+struct Plain;
+impl Widget for Plain {
     fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
     fn widget_type_name(&self) -> &'static str {
-        "FocusableButtonScreen"
+        "Plain"
+    }
+    fn can_focus(&self) -> bool {
+        true
+    }
+}
+
+struct PlainScreen;
+impl Widget for PlainScreen {
+    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "PlainScreen"
     }
     fn compose(&self) -> Vec<Box<dyn Widget>> {
-        vec![Box::new(Button::new("Focus Me"))]
+        vec![Box::new(Plain)]
     }
 }
 
@@ -287,9 +299,14 @@ fn hover_sets_pseudo_class_on_hovered_widget() {
 // ---------------------------------------------------------------------------
 #[test]
 fn focused_widget_shows_accent_border() {
-    let mut test_app = TestApp::new_styled(30, 5, "", || Box::new(FocusableButtonScreen));
+    // A widget with a border and no `:focus` rule gets the fallback accent.
+    // (Built-in widgets with Textual's `:focus` rules, such as Button, look
+    // as those rules say instead.)
+    let mut test_app = TestApp::new_styled(30, 5, "Plain { border: round; height: 3; }", || {
+        Box::new(PlainScreen)
+    });
 
-    // Focus the button
+    // Focus it
     test_app.process_event(textual_rs::AppEvent::Key(crossterm::event::KeyEvent::new(
         KeyCode::Tab,
         crossterm::event::KeyModifiers::NONE,

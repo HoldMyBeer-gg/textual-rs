@@ -80,10 +80,12 @@ fn descendant_focus_rule_also_counts() {
 }
 
 #[test]
-fn without_a_focus_rule_the_accent_stays() {
+fn app_border_stays_when_focused_as_in_textual() {
+    // Input's built-in `:focus` rule is a default, and an app rule beats
+    // every default: so, as in Textual, the app's border keeps its colour
+    // when focused, with no accent painted over it.
     assert_eq!(
         edge("PlaceScreen { layout-direction: vertical; } Input { height: 3; border: inner #5c6686; }"),
-        ACCENT,
-        "default focus accent lost"
+        Color::Rgb(0x5c, 0x66, 0x86),
     );
 }

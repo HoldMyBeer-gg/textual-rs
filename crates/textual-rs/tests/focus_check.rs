@@ -32,16 +32,17 @@ fn focus_highlight_test() {
         println!("{:2}|{}", y, line.trim_end());
     }
 
-    // Check the focused widget has heavy border (┏ instead of ╭)
-    let top_left = buf.cell((0, 0)).unwrap().symbol();
-    println!("\nFocused border char: '{}'", top_left);
+    // Button has Textual's built-in `:focus` rule, so, as in Textual, the
+    // app's border stays as styled and the label turns bold reverse
+    // ($button-focus-text-style) instead of a fallback accent border.
+    assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "╭");
+    let label = (0..40u16)
+        .find(|&x| buf.cell((x, 1)).unwrap().symbol() == "C")
+        .expect("label on row 1");
+    let m = buf.cell((label, 1)).unwrap().modifier;
     assert!(
-        top_left == "┏",
-        "Expected ┏ (heavy) for focused widget, got '{}'",
-        top_left
+        m.contains(ratatui::style::Modifier::REVERSED)
+            && m.contains(ratatui::style::Modifier::BOLD),
+        "focused label style: {m:?}"
     );
-
-    // Check it's green
-    let fg = buf.cell((0, 0)).unwrap().style().fg;
-    println!("Focused border color: {:?}", fg);
 }

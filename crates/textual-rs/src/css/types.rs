@@ -37,6 +37,15 @@ pub enum LayoutDirection {
     Horizontal,
 }
 
+/// One edge of a border: its style and colour (`None` uses `color`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BorderEdge {
+    /// How the edge is drawn.
+    pub style: BorderStyle,
+    /// The edge's colour.
+    pub color: Option<TcssColor>,
+}
+
 /// Border rendering style for widgets. The names and drawing follow Python
 /// Textual's border types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +105,59 @@ pub enum TcssColor {
     Rgba(u8, u8, u8, u8),
     /// A named color string (e.g., `"red"`).
     Named(&'static str),
+    /// `auto`: white or black, whichever contrasts with the background, at
+    /// this percentage alpha (0–100), as Textual's `auto 87%`.
+    Auto(u8),
+}
+
+/// `text-style`: modifiers to add and to take away (`not underline`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TextStyle {
+    /// Modifiers turned on.
+    pub on: ratatui::style::Modifier,
+    /// Modifiers turned off.
+    pub off: ratatui::style::Modifier,
+}
+
+impl TextStyle {
+    /// Parse Textual's text-style words: `bold` (`b`), `italic` (`i`),
+    /// `underline` (`u`), `reverse` (`r`), `strike` (`s`), `dim` (`d`),
+    /// `blink`, `none`, each optionally after `not`.
+    pub fn parse(text: &str) -> Option<TextStyle> {
+        use ratatui::style::Modifier;
+        let mut style = TextStyle::default();
+        let mut negate = false;
+        for word in text.split_whitespace() {
+            let m = match word {
+                "not" => {
+                    negate = true;
+                    continue;
+                }
+                "none" => {
+                    style.off = Modifier::all();
+                    style.on = Modifier::empty();
+                    continue;
+                }
+                "bold" | "b" => Modifier::BOLD,
+                "italic" | "i" => Modifier::ITALIC,
+                "underline" | "u" => Modifier::UNDERLINED,
+                "reverse" | "r" => Modifier::REVERSED,
+                "strike" | "s" => Modifier::CROSSED_OUT,
+                "dim" | "d" => Modifier::DIM,
+                "blink" => Modifier::SLOW_BLINK,
+                _ => return None,
+            };
+            if negate {
+                style.off |= m;
+                style.on.remove(m);
+            } else {
+                style.on |= m;
+                style.off.remove(m);
+            }
+            negate = false;
+        }
+        Some(style)
+    }
 }
 
 /// A CSS pseudo-class state flag for a widget.
@@ -229,6 +291,11 @@ pub struct ComputedStyle {
     pub border_title: Option<String>,
     /// Border colour, from `border: <style> <colour>`. `None` uses `color`.
     pub border_color: Option<TcssColor>,
+    /// `text-style`, if set.
+    pub text_style: Option<TextStyle>,
+    /// Per-edge borders (`border-top`, `border-right`, `border-bottom`,
+    /// `border-left`), in that order. `None` follows `border`.
+    pub border_edges: [Option<BorderEdge>; 4],
     /// Foreground text color.
     pub color: TcssColor,
     /// Background fill color.
@@ -282,6 +349,8 @@ impl Default for ComputedStyle {
             border: BorderStyle::None,
             border_title: None,
             border_color: None,
+            text_style: None,
+            border_edges: [None; 4],
             color: TcssColor::Reset,
             background: TcssColor::Reset,
             background_tint: None,
@@ -363,6 +432,11 @@ pub enum TcssValue {
     Tint(TcssColor, f32),
     /// `background-tint: $variable <percent>`, resolved to `Tint` in the cascade.
     TintWithVariable(String, f32),
+    /// `text-style: bold reverse`.
+    TextStyle(TextStyle),
+    /// `text-style: $variable`, a theme style variable such as
+    /// `$button-focus-text-style`, resolved in the cascade.
+    TextStyleVariable(String),
     /// Keyline separator color between grid children (e.g., "keyline: $primary")
     Keyline(TcssColor),
     /// Keyline with unresolved theme variable
@@ -379,6 +453,30 @@ pub struct Declaration {
 }
 
 impl ComputedStyle {
+    /// The border's edges, top, right, bottom, left: each edge's own
+    /// setting, or else `border` and `border-color`.
+    pub fn edges(&self) -> [BorderEdge; 4] {
+        self.border_edges.map(|e| {
+            e.unwrap_or(BorderEdge {
+                style: self.border,
+                color: self.border_color,
+            })
+        })
+    }
+
+    /// Whether any edge has a border.
+    pub fn has_border(&self) -> bool {
+        self.edges().iter().any(|e| e.style != BorderStyle::None)
+    }
+
+    /// Set every edge's colour (a border colour override such as focus).
+    pub fn set_border_color(&mut self, color: TcssColor) {
+        self.border_color = Some(color);
+        for e in self.border_edges.iter_mut().flatten() {
+            e.color = Some(color);
+        }
+    }
+
     /// Apply a list of CSS declarations to this style, overwriting any previously set properties.
     pub fn apply_declarations(&mut self, decls: &[Declaration]) {
         for decl in decls {
@@ -399,13 +497,40 @@ impl ComputedStyle {
                     }
                 }
                 "border" => match &decl.value {
-                    TcssValue::Border(b) => self.border = *b,
+                    TcssValue::Border(b) => {
+                        self.border = *b;
+                        self.border_edges = [None; 4];
+                    }
                     TcssValue::BorderWithColor(b, c) => {
                         self.border = *b;
                         self.border_color = Some(*c);
+                        self.border_edges = [None; 4];
                     }
                     _ => {}
                 },
+                side @ ("border-top" | "border-right" | "border-bottom" | "border-left") => {
+                    let edge = match &decl.value {
+                        TcssValue::Border(b) => BorderEdge {
+                            style: *b,
+                            color: None,
+                        },
+                        TcssValue::BorderWithColor(b, c) => BorderEdge {
+                            style: *b,
+                            color: Some(*c),
+                        },
+                        _ => continue,
+                    };
+                    let i = ["border-top", "border-right", "border-bottom", "border-left"]
+                        .iter()
+                        .position(|n| *n == side)
+                        .unwrap_or(0);
+                    self.border_edges[i] = Some(edge);
+                }
+                "text-style" => {
+                    if let TcssValue::TextStyle(ts) = decl.value {
+                        self.text_style = Some(ts);
+                    }
+                }
                 "border-title" => {
                     if let TcssValue::String(ref s) = decl.value {
                         self.border_title = Some(s.clone());

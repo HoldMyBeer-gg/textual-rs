@@ -66,7 +66,7 @@ Input { border: inner #5c6686; }
 Input:focus { border: inner #8fa0d8; }   /* drawn exactly like this */
 ```
 
-Descendant forms count too (`Screen Input:focus`). When the border that wins isn't from a `:focus` rule, a focused widget is drawn with a heavy border in the built-in accent green, and a focused widget without a border gets a thin accent bar on its left edge.
+Descendant forms count too (`Screen Input:focus`). Any `:focus` rule that applies to a widget, the built-in ones included (Input, Button), means its focus looks exactly as the stylesheets say, as in Textual: so `Input { border: inner #5c6686; }` alone keeps that border when focused, since an app rule beats the built-in `Input:focus`. Only a widget no `:focus` rule applies to gets the fallback: a heavy border in the built-in accent green, or, without a border, a thin accent bar on its left edge.
 
 ---
 
@@ -186,7 +186,7 @@ Set explicit dimensions.
 
 | Value | Description |
 |-------|-------------|
-| `auto` | Determined by content and layout (default) |
+| `auto` | Determined by content and layout (default). A widget that knows its content width (Button) is sized to it, plus padding and border, as in Textual |
 | `30` | Fixed columns/rows |
 | `50%` | Percentage of parent |
 | `1fr` | Fractional unit (grid/flex) |
@@ -325,6 +325,19 @@ Foreground text color.
 ```css
 Label { color: #e0e0e0; }
 Button { color: $foreground; }
+Button { color: auto 87%; }   /* white or black, whichever contrasts, at 87% */
+```
+
+As in Textual, a colour with alpha is blended over the widget's background, and `auto` picks white on a dark background or black on a light one, then blends it in. `$text` and `$button-color-foreground` are `auto 87%`.
+
+### text-style
+
+Bold, italic and the rest, in Textual's words: `bold` (`b`), `italic` (`i`), `underline` (`u`), `reverse` (`r`), `strike` (`s`), `dim` (`d`), `blink`, `none`, and `not` before any of them to take it away. A theme style variable works too.
+
+```css
+Button { text-style: bold; }
+Button:focus { text-style: $button-focus-text-style; }   /* b reverse */
+Label.quiet { text-style: italic not bold; }
 ```
 
 ### background
@@ -357,6 +370,13 @@ Input { border: round; }
 /* Style + color */
 Input { border: tall #4a4a5a; }
 Input { border: tall $border-blurred; }
+```
+
+`border-top`, `border-right`, `border-bottom` and `border-left` set one edge each, with the same values. Each edge is drawn from its own style; a top or bottom edge without side borders runs the full width. A later `border` resets all four.
+
+```css
+/* Textual's Button: a light line above, a dark one below */
+Button { border: none; border-top: tall $surface-lighten-1; border-bottom: tall $surface-darken-1; }
 ```
 
 ### Border Styles
@@ -499,7 +519,7 @@ MyWidget {
 }
 ```
 
-The step size is controlled by the theme's `luminosity_spread` (default 0.15). Each level adjusts luminosity by `spread / 2`.
+The step size is controlled by the theme's `luminosity_spread` (default 0.15). Each level moves lightness (L* in CIE-Lab, as Textual does) by `spread / 2`.
 
 ---
 
@@ -511,14 +531,14 @@ All built-in themes provide these variables:
 |----------|---------------|---------------------|
 | `$primary` | Primary brand color, active elements | `rgb(1, 120, 212)` |
 | `$secondary` | Secondary/muted variant of primary | `rgb(0, 69, 120)` |
-| `$accent` | Accent/highlight color for emphasis | `rgb(255, 166, 43)` |
+| `$accent` | Accent/highlight color for emphasis | `rgb(254, 166, 43)` |
 | `$surface` | Elevated surface (cards, panels base) | `rgb(30, 30, 30)` |
-| `$panel` | Panel background (blended surface+primary) | `rgb(27, 39, 48)` |
+| `$panel` | Panel background (surface blended toward primary, plus boost) | `rgb(36, 47, 56)` |
 | `$background` | Page/screen background | `rgb(18, 18, 18)` |
 | `$foreground` | Default text color | `rgb(224, 224, 224)` |
 | `$success` | Success state color | `rgb(78, 191, 113)` |
-| `$warning` | Warning state color | `rgb(255, 166, 43)` |
-| `$error` | Error/danger state color | `rgb(186, 60, 91)` |
+| `$warning` | Warning state color | `rgb(254, 166, 43)` |
+| `$error` | Error/danger state color | `rgb(185, 60, 91)` |
 | `$border` | Border of a focused widget (`$primary`) | `rgb(1, 120, 212)` |
 | `$border-blurred` | Border of an unfocused widget (`$surface` darkened, as Textual computes it) | `rgb(25, 25, 25)` |
 
@@ -529,18 +549,26 @@ Each variable also supports shade suffixes:
 
 This applies to all 10 base variables (e.g., `$accent-lighten-2`, `$error-darken-1`).
 
+Every other colour variable Textual's `ColorSystem` generates resolves too, with Textual's values: `$text-primary` (and `-secondary`, `-accent`, `-success`, `-warning`, `-error`), `$primary-muted` (and the same family), `$foreground-muted`, `$foreground-disabled`, `$boost`, `$surface-active`, `$block-cursor-background`, `$block-hover-background`, `$scrollbar` and its states, `$link-background-hover`, `$footer-background`, `$input-cursor-background`, `$input-selection-background`, `$markdown-h1-color` through `$markdown-h6-color`, `$button-foreground`. `$text`, `$text-muted` and `$text-disabled` are `auto` contrast colours (87%, 60%, 38%), blended over the widget's background. Text colours with alpha are blended over the background as Textual does; background colours with alpha (such as `$boost`) currently draw opaque.
+
 ---
 
 ## Built-in Widget Defaults
 
-The framework applies these defaults in a tier below your stylesheets: any rule of yours wins over them, whatever its specificity (Textual's DEFAULT_CSS works the same way). Input follows Textual's DEFAULT_CSS; the other widgets are being brought in line.
+The framework applies these defaults in a tier below your stylesheets: any rule of yours wins over them, whatever its specificity (Textual's DEFAULT_CSS works the same way). Input and Button follow Textual's DEFAULT_CSS; the other widgets are being brought in line.
 
 ```css
-Button { border: mcgugan-box; min-width: 16; height: 3; text-align: center; }
-Button.primary { color: $primary; }
-Button.warning { color: $warning; }
-Button.error { color: $error; }
-Button.success { color: $success; }
+Button { width: auto; min-width: 16; height: 3; text-align: center; text-style: bold; color: $button-foreground; background: $surface; border: none; border-top: tall $surface-lighten-1; border-bottom: tall $surface-darken-1; }
+Button:focus { text-style: $button-focus-text-style; background-tint: $foreground 5%; }
+Button:hover { border-top: tall $surface; background: $surface-darken-1; }
+Button.primary { color: $button-color-foreground; background: $primary; border-top: tall $primary-lighten-3; border-bottom: tall $primary-darken-3; }
+Button.primary:hover { background: $primary-darken-2; border-top: tall $primary; }
+Button.success { color: $button-color-foreground; background: $success; border-top: tall $success-lighten-2; border-bottom: tall $success-darken-3; }
+Button.success:hover { background: $success-darken-2; border-top: tall $success; }
+Button.warning { color: $button-color-foreground; background: $warning; border-top: tall $warning-lighten-2; border-bottom: tall $warning-darken-3; }
+Button.warning:hover { background: $warning-darken-2; border-top: tall $warning; }
+Button.error { color: $button-color-foreground; background: $error; border-top: tall $error-lighten-2; border-bottom: tall $error-darken-3; }
+Button.error:hover { background: $error-darken-1; border-top: tall $error; }
 Checkbox { height: 1; }
 Collapsible { min-height: 1; }
 DataTable { border: mcgugan-box; min-height: 5; }

@@ -61,3 +61,19 @@ fn css_reference_lists_the_real_widget_defaults() {
         assert!(docs.contains(line), "css-reference.md lacks: {line}");
     }
 }
+
+#[test]
+fn guide_lists_every_built_in_theme() {
+    let guide =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide.md"))
+            .expect("read guide");
+    let missing: Vec<String> = textual_rs::css::builtin_themes()
+        .into_iter()
+        .map(|t| t.name)
+        .filter(|name| !guide.contains(&format!("| `{name}` |")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "docs/guide.md misses themes: {missing:?}"
+    );
+}

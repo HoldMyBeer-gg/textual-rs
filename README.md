@@ -42,7 +42,7 @@ A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io)
 
 - **CSS/TCSS engine** -- type, class, and ID selectors with cascade and specificity
 - **Theme variables** -- `$primary`, `$surface`, `$accent`, with shade generation (`$primary-lighten-2`, `$accent-darken-1`)
-- **7 built-in themes** -- textual-dark, textual-light, tokyo-night, nord, gruvbox, dracula, catppuccin
+- **Textual's 19 built-in themes** -- textual-dark, textual-light, nord, gruvbox, the catppuccins, dracula, tokyo-night, monokai, flexoki, solarized, rose-pine, atom-one, with every colour variable computed as Textual computes it
 - **Runtime theme switching** -- Ctrl+T to cycle themes
 - **Textual's border styles** -- ascii, blank, dashed, double, heavy, hidden, hkey, inner, outer, panel, round, solid, tall, thick, vkey, wide, plus mcgugan-box
 - **Box model** -- padding, margin, min/max width/height, flex grow
@@ -119,7 +119,7 @@ Or add manually to `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.8"
+textual-rs = "0.9"
 ```
 
 ```rust

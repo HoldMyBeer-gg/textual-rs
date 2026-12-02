@@ -16,11 +16,17 @@ use crate::css::cascade::{apply_cascade_to_tree, Stylesheet};
 /// so user stylesheets always win. This replaces the per-widget default_css()
 /// static method which was never actually collected by the framework.
 const BUILTIN_CSS: &str = r#"
-Button { border: mcgugan-box; min-width: 16; height: 3; text-align: center; }
-Button.primary { color: $primary; }
-Button.warning { color: $warning; }
-Button.error { color: $error; }
-Button.success { color: $success; }
+Button { width: auto; min-width: 16; height: 3; text-align: center; text-style: bold; color: $button-foreground; background: $surface; border: none; border-top: tall $surface-lighten-1; border-bottom: tall $surface-darken-1; }
+Button:focus { text-style: $button-focus-text-style; background-tint: $foreground 5%; }
+Button:hover { border-top: tall $surface; background: $surface-darken-1; }
+Button.primary { color: $button-color-foreground; background: $primary; border-top: tall $primary-lighten-3; border-bottom: tall $primary-darken-3; }
+Button.primary:hover { background: $primary-darken-2; border-top: tall $primary; }
+Button.success { color: $button-color-foreground; background: $success; border-top: tall $success-lighten-2; border-bottom: tall $success-darken-3; }
+Button.success:hover { background: $success-darken-2; border-top: tall $success; }
+Button.warning { color: $button-color-foreground; background: $warning; border-top: tall $warning-lighten-2; border-bottom: tall $warning-darken-3; }
+Button.warning:hover { background: $warning-darken-2; border-top: tall $warning; }
+Button.error { color: $button-color-foreground; background: $error; border-top: tall $error-lighten-2; border-bottom: tall $error-darken-3; }
+Button.error:hover { background: $error-darken-1; border-top: tall $error; }
 Checkbox { height: 1; }
 Collapsible { min-height: 1; }
 DataTable { border: mcgugan-box; min-height: 5; }
@@ -1758,24 +1764,24 @@ fn render_widget_tree(
                     if let Some((r, g, b)) = widget_border_override {
                         // Widget override takes highest priority (invalid state)
                         let mut override_cs = cs.clone();
-                        override_cs.border_color = Some(TcssColor::Rgb(r, g, b));
+                        override_cs.set_border_color(TcssColor::Rgb(r, g, b));
                         paint_chrome_with_caps(&override_cs, rect, frame.buffer_mut(), has_unicode)
                     } else if is_focused
-                        && cs.border != TcssBorder::None
+                        && cs.has_border()
                         && ctx.focus_border_styled.get(id).copied().unwrap_or(false)
                     {
                         // A :focus rule set this border: draw it as styled.
                         paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)
-                    } else if is_focused && cs.border != TcssBorder::None {
+                    } else if is_focused && cs.has_border() {
                         // Focused widget WITH border — upgrade border color to accent
                         let mut focused_cs = cs.clone();
-                        focused_cs.border_color = Some(TcssColor::Rgb(0, 255, 163)); // accent green
-                                                                                     // Keep tall/mcgugan borders as-is; upgrade others to heavy
+                        focused_cs.set_border_color(TcssColor::Rgb(0, 255, 163)); // accent green
+                                                                                  // Keep tall/mcgugan borders as-is; upgrade others to heavy
                         if cs.border != TcssBorder::Tall && cs.border != TcssBorder::McguganBox {
                             focused_cs.border = TcssBorder::Heavy;
                         }
                         paint_chrome_with_caps(&focused_cs, rect, frame.buffer_mut(), has_unicode)
-                    } else if is_focused && cs.border == TcssBorder::None {
+                    } else if is_focused && !cs.has_border() {
                         // Focused widget WITHOUT border — subtle left-edge accent bar.
                         // Don't tint the entire foreground (jarring on large content areas like Log).
                         let content =
@@ -1790,10 +1796,10 @@ fn render_widget_tree(
                             }
                         }
                         content
-                    } else if is_hovered && cs.border != TcssBorder::None {
+                    } else if is_hovered && cs.has_border() {
                         // Hovered widget — lighten the border color for subtle feedback
                         let mut hover_cs = cs.clone();
-                        hover_cs.border_color = Some(TcssColor::Rgb(100, 180, 255)); // light blue hover tint
+                        hover_cs.set_border_color(TcssColor::Rgb(100, 180, 255)); // light blue hover tint
                         paint_chrome_with_caps(&hover_cs, rect, frame.buffer_mut(), has_unicode)
                     } else {
                         paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)

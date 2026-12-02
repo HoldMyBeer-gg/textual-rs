@@ -14,6 +14,9 @@ pub fn to_ratatui_color(c: &TcssColor) -> Option<Color> {
         TcssColor::Rgb(r, g, b) => Some(Color::Rgb(*r, *g, *b)),
         TcssColor::Rgba(r, g, b, _a) => Some(Color::Rgb(*r, *g, *b)),
         TcssColor::Named(name) => named_color(name),
+        // Resolved against the background in the cascade; unresolved (no
+        // background to contrast with) it is the terminal's default.
+        TcssColor::Auto(_) => None,
     }
 }
 
@@ -41,6 +44,9 @@ pub fn text_style(cs: &ComputedStyle) -> Style {
     }
     if let Some(bg) = to_ratatui_color(&cs.background) {
         s = s.bg(bg);
+    }
+    if let Some(ts) = cs.text_style {
+        s = s.add_modifier(ts.on).remove_modifier(ts.off);
     }
     s
 }
@@ -211,57 +217,92 @@ fn draw_border_on(
     unicode: bool,
     outer: &BackgroundSnapshot,
 ) -> Rect {
-    if cs.border == BorderStyle::None || area.width < 2 || area.height < 2 {
+    if !cs.has_border() || area.width < 2 || area.height < 2 {
         return area;
     }
-    let style = if !unicode && needs_unicode_blocks(cs.border) {
-        BorderStyle::Ascii
-    } else {
-        cs.border
+    let degrade = |style: BorderStyle| {
+        if !unicode && needs_unicode_blocks(style) {
+            BorderStyle::Ascii
+        } else {
+            style
+        }
     };
-    if style == BorderStyle::McguganBox {
+    let style = degrade(cs.border);
+    if style == BorderStyle::McguganBox && cs.border_edges.iter().all(Option::is_none) {
         return draw_mcgugan_border(cs, area, buf);
     }
-    let Some((chars, locations)) = textual_border(style) else {
-        return area;
-    };
-    let border = to_ratatui_color(&cs.border_color.unwrap_or(cs.color)).unwrap_or(Color::White);
+    // Each edge drawn from its own table, as Textual's render_line does:
+    // the top and bottom rows from their edge (corners only where that side
+    // has a border), the side columns from theirs.
+    let edges = cs.edges().map(|e| {
+        let style = match degrade(e.style) {
+            // McGugan's box draws as its own pass; as one edge among others
+            // it draws as Textual's `tall`.
+            BorderStyle::McguganBox => BorderStyle::Tall,
+            s => s,
+        };
+        let table = textual_border(style);
+        let colour = to_ratatui_color(&e.color.unwrap_or(cs.color)).unwrap_or(Color::White);
+        (table, colour)
+    });
+    let [top, right, bottom, left] = edges;
+    let (has_top, has_right, has_bottom, has_left) = (
+        top.0.is_some(),
+        right.0.is_some(),
+        bottom.0.is_some(),
+        left.0.is_some(),
+    );
     let widget_bg = to_ratatui_color(&cs.background);
     let (x1, y1) = (area.x, area.y);
     let (x2, y2) = (area.right() - 1, area.bottom() - 1);
-    let edge = |v: u16, lo: u16, hi: u16| {
-        if v == lo {
-            0
-        } else if v == hi {
-            2
-        } else {
-            1
+    let mut put = |x: u16, y: u16, edge: &(Option<BorderTable>, Color), row: usize, col: usize| {
+        let Some((chars, locations)) = edge.0 else {
+            return;
+        };
+        let border = edge.1;
+        let parent = outer.at(x, y);
+        let inside = widget_bg.unwrap_or(parent);
+        let (fg, bg) = match locations[row][col] {
+            0 => (border, inside),
+            1 => (border, parent),
+            2 => (parent, border),
+            _ => (inside, border),
+        };
+        if let Some(cell) = buf.cell_mut((x, y)) {
+            cell.set_symbol(chars[row][col]).set_fg(fg).set_bg(bg);
         }
     };
-    for y in y1..=y2 {
-        let row = edge(y, y1, y2);
+    for (has, y, edge, row) in [(has_top, y1, &top, 0), (has_bottom, y2, &bottom, 2)] {
+        if !has {
+            continue;
+        }
         for x in x1..=x2 {
-            let col = edge(x, x1, x2);
-            if row == 1 && col == 1 {
-                continue;
-            }
-            let parent = outer.at(x, y);
-            let inside = widget_bg.unwrap_or(parent);
-            let (fg, bg) = match locations[row][col] {
-                0 => (border, inside),
-                1 => (border, parent),
-                2 => (parent, border),
-                _ => (inside, border),
+            let col = if x == x1 && has_left {
+                0
+            } else if x == x2 && has_right {
+                2
+            } else {
+                1
             };
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_symbol(chars[row][col]).set_fg(fg).set_bg(bg);
-            }
+            put(x, y, edge, row, col);
         }
     }
+    let first = if has_top { y1 + 1 } else { y1 };
+    let last = if has_bottom { y2.saturating_sub(1) } else { y2 };
+    for y in first..=last {
+        if has_left {
+            put(x1, y, &left, 1, 0);
+        }
+        if has_right {
+            put(x2, y, &right, 1, 2);
+        }
+    }
+    let border = top.1;
+    let locations = top.0.map(|t| t.1).unwrap_or([[0; 3]; 3]);
 
     // Border title on the top edge, in the colours of the top row (reversed
     // where the top row is solid, as Textual does for `panel`).
-    if let Some(ref title) = cs.border_title {
+    if let (true, Some(ref title)) = (has_top, &cs.border_title) {
         let max_len = (area.width as usize).saturating_sub(4);
         let display: String = title.chars().take(max_len).collect();
         if !display.is_empty() {
@@ -280,11 +321,17 @@ fn draw_border_on(
         }
     }
 
+    let (l, r, t, b) = (
+        u16::from(has_left),
+        u16::from(has_right),
+        u16::from(has_top),
+        u16::from(has_bottom),
+    );
     Rect {
-        x: x1 + 1,
-        y: y1 + 1,
-        width: area.width.saturating_sub(2),
-        height: area.height.saturating_sub(2),
+        x: x1 + l,
+        y: y1 + t,
+        width: area.width.saturating_sub(l + r),
+        height: area.height.saturating_sub(t + b),
     }
 }
 
