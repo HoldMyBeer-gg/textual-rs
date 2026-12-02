@@ -896,7 +896,7 @@ Highest priority first:
 2. `App::with_image_protocol(ImageProtocol::Sixel)`, set by the app.
 3. The terminal's own answer to a query at startup.
 
-Some terminals get special handling. Konsole and WezTerm are refused Kitty and Sixel by default because their implementations are incomplete; force a protocol to try anyway. Konsole 26.04 and newer gets Sixel by itself (outside tmux, where `KONSOLE_VERSION` can't be trusted). Inside tmux, the attached terminal is asked for directly, so a stale `KONSOLE_VERSION` from the session's first terminal doesn't block Kitty. The query is skipped when a protocol is forced and on Windows: a terminal that never answers would otherwise swallow the first keypress.
+Some terminals get special handling. Konsole and WezTerm are refused Kitty and Sixel by default because their implementations are incomplete; force a protocol to try anyway. Konsole 26.04 and newer gets Sixel by itself (outside tmux, where `KONSOLE_VERSION` can't be trusted). On Windows, Windows Terminal (1.22 and newer, found by `WT_SESSION`) gets Sixel; set `TEXTUAL_IMAGE_PROTOCOL=halfblocks` on an older one. Inside tmux, the attached terminal is asked for directly, so a stale `KONSOLE_VERSION` from the session's first terminal doesn't block Kitty. The query is skipped when a protocol is forced and on Windows: a terminal that never answers would otherwise swallow the first keypress.
 
 ### Animation
 

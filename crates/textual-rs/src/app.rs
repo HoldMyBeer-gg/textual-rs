@@ -258,6 +258,7 @@ impl App {
         if !should_query_terminal(forced, cfg!(windows)) {
             // Nothing to ask, or nobody to answer: take the cell size from
             // the window-size ioctl and let set_image_protocol apply `forced`.
+            // On Windows, Windows Terminal is known to draw Sixel.
             let cell = crossterm::terminal::window_size()
                 .ok()
                 .and_then(|w| {
@@ -267,7 +268,15 @@ impl App {
             #[allow(deprecated)] // the only way to give a picker a known cell size
             let picker = Picker::from_fontsize(cell.into());
             self.ctx.image_picker = Some(picker);
-            self.set_image_protocol(ImageProtocol::Halfblocks, cell);
+            let detected = if crate::image::windows_terminal_draws_sixel(
+                std::env::var("WT_SESSION").ok().as_deref(),
+                cfg!(windows),
+            ) {
+                ImageProtocol::Sixel
+            } else {
+                ImageProtocol::Halfblocks
+            };
+            self.set_image_protocol(detected, cell);
             return;
         }
 
