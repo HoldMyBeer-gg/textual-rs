@@ -47,11 +47,16 @@ fn css_reference_lists_the_real_widget_defaults() {
     // The defaults block in the CSS reference must be the framework's own
     // BUILTIN_CSS, line for line, or readers style against stale defaults.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let app = std::fs::read_to_string(root.join("src/app.rs")).unwrap();
+    // Windows checkouts can have CRLF line endings.
+    let app = std::fs::read_to_string(root.join("src/app.rs"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let start = app.find("const BUILTIN_CSS: &str = r#\"\n").unwrap();
     let body = &app[start..];
     let body = &body[body.find('\n').unwrap() + 1..body.find("\"#;").unwrap()];
-    let docs = std::fs::read_to_string(root.join("../../docs/css-reference.md")).unwrap();
+    let docs = std::fs::read_to_string(root.join("../../docs/css-reference.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     for line in body.lines().filter(|l| !l.trim().is_empty()) {
         assert!(docs.contains(line), "css-reference.md lacks: {line}");
     }
