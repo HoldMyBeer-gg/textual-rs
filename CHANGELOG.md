@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-02
+
+### Added
+- Konsole 26.04 and newer gets Sixel pictures without `TEXTUAL_IMAGE_PROTOCOL`, outside tmux (where `KONSOLE_VERSION` may belong to another terminal). Its Kitty reply is still not trusted. Adds `image::konsole_draws_sixel`
+
 ## [0.7.2] - 2026-12-01
 
 ### Fixed

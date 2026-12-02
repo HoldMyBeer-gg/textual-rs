@@ -103,6 +103,16 @@ pub fn cell_size_from_window(cols: u16, rows: u16, px_w: u16, px_h: u16) -> Opti
     Some((px_w / cols, px_h / rows))
 }
 
+/// Whether this is Konsole 26.04 or newer, which draws Sixel well, judged
+/// from `KONSOLE_VERSION` (such as `260400`). Not inside tmux: the variable
+/// is left over from whichever terminal started the session.
+pub fn konsole_draws_sixel(version: Option<&str>, in_tmux: bool) -> bool {
+    !in_tmux
+        && version
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .is_some_and(|v| v >= 260_400)
+}
+
 /// What a terminal said to the startup graphics query.
 #[cfg(feature = "images")]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -195,20 +205,22 @@ pub(crate) fn query_terminal(is_tmux: bool, timeout: std::time::Duration) -> Que
 
 /// Pick the protocol from the query replies. Konsole and WezTerm answer the
 /// Kitty and Sixel queries but draw them badly, so their replies aren't
-/// trusted (as in ratatui-image); a Kitty window attached to a tmux session
-/// started elsewhere still gets Kitty. With nothing usable, `env_fallback`
-/// (ratatui-image's environment hints, such as iTerm2) applies.
+/// trusted (as in ratatui-image), except Sixel from Konsole 26.04 and newer
+/// (`konsole_sixel`, see [`konsole_draws_sixel`]); a Kitty window attached to
+/// a tmux session started elsewhere still gets Kitty. With nothing usable,
+/// `env_fallback` (ratatui-image's environment hints, such as iTerm2) applies.
 #[cfg(feature = "images")]
 pub(crate) fn choose_protocol(
     replies: &QueryReplies,
     distrusted: bool,
+    konsole_sixel: bool,
     env_fallback: ratatui_image::picker::ProtocolType,
     attached_kitty: bool,
 ) -> ratatui_image::picker::ProtocolType {
     use ratatui_image::picker::ProtocolType;
     if attached_kitty || (!distrusted && replies.kitty) {
         ProtocolType::Kitty
-    } else if !distrusted && replies.sixel {
+    } else if (!distrusted || konsole_sixel) && replies.sixel {
         ProtocolType::Sixel
     } else {
         env_fallback
@@ -380,28 +392,67 @@ mod tests {
             cell: None,
         };
         assert_eq!(
-            choose_protocol(&r(true, true), false, Halfblocks, false),
+            choose_protocol(&r(true, true), false, false, Halfblocks, false),
             Kitty
         );
         assert_eq!(
-            choose_protocol(&r(false, true), false, Halfblocks, false),
+            choose_protocol(&r(false, true), false, false, Halfblocks, false),
             Sixel
         );
         assert_eq!(
-            choose_protocol(&r(false, false), false, Iterm2, false),
+            choose_protocol(&r(false, false), false, false, Iterm2, false),
             Iterm2,
             "env hint"
         );
         // Konsole/WezTerm: their Kitty and Sixel replies aren't trusted...
         assert_eq!(
-            choose_protocol(&r(true, true), true, Halfblocks, false),
+            choose_protocol(&r(true, true), true, false, Halfblocks, false),
             Halfblocks
         );
         // ...unless the attached terminal is really Kitty.
         assert_eq!(
-            choose_protocol(&r(false, false), true, Halfblocks, true),
+            choose_protocol(&r(false, false), true, false, Halfblocks, true),
             Kitty
         );
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn konsole_26_04_gets_sixel_but_not_kitty() {
+        use ratatui_image::picker::ProtocolType::*;
+        let r = |kitty, sixel| QueryReplies {
+            answered: true,
+            kitty,
+            sixel,
+            cell: None,
+        };
+        // Konsole 26.04 draws Sixel well; its Kitty reply still isn't trusted.
+        assert_eq!(
+            choose_protocol(&r(true, true), true, true, Halfblocks, false),
+            Sixel
+        );
+        // It must still say it speaks Sixel.
+        assert_eq!(
+            choose_protocol(&r(true, false), true, true, Halfblocks, false),
+            Halfblocks
+        );
+        // Older Konsole: nothing trusted, as before.
+        assert_eq!(
+            choose_protocol(&r(true, true), true, false, Halfblocks, false),
+            Halfblocks
+        );
+    }
+
+    #[test]
+    fn konsole_sixel_from_version_outside_tmux() {
+        assert!(konsole_draws_sixel(Some("260400"), false));
+        assert!(konsole_draws_sixel(Some("260803"), false));
+        assert!(!konsole_draws_sixel(Some("251204"), false));
+        // KONSOLE_VERSION goes stale in tmux: the attached terminal may differ.
+        assert!(!konsole_draws_sixel(Some("260400"), true));
+        assert!(!konsole_draws_sixel(None, false));
+        assert!(!konsole_draws_sixel(Some(""), false));
+        assert!(!konsole_draws_sixel(Some("abc"), false));
     }
 
     #[test]
