@@ -14,6 +14,9 @@ pub fn to_ratatui_color(c: &TcssColor) -> Option<Color> {
         TcssColor::Rgb(r, g, b) => Some(Color::Rgb(*r, *g, *b)),
         TcssColor::Rgba(r, g, b, _a) => Some(Color::Rgb(*r, *g, *b)),
         TcssColor::Named(name) => named_color(name),
+        // Resolved against the background in the cascade; unresolved (no
+        // background to contrast with) it is the terminal's default.
+        TcssColor::Auto(_) => None,
     }
 }
 
@@ -41,6 +44,9 @@ pub fn text_style(cs: &ComputedStyle) -> Style {
     }
     if let Some(bg) = to_ratatui_color(&cs.background) {
         s = s.bg(bg);
+    }
+    if let Some(ts) = cs.text_style {
+        s = s.add_modifier(ts.on).remove_modifier(ts.off);
     }
     s
 }

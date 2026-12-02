@@ -16,11 +16,17 @@ use crate::css::cascade::{apply_cascade_to_tree, Stylesheet};
 /// so user stylesheets always win. This replaces the per-widget default_css()
 /// static method which was never actually collected by the framework.
 const BUILTIN_CSS: &str = r#"
-Button { border: mcgugan-box; min-width: 16; height: 3; text-align: center; }
-Button.primary { color: $primary; }
-Button.warning { color: $warning; }
-Button.error { color: $error; }
-Button.success { color: $success; }
+Button { width: auto; min-width: 16; height: 3; text-align: center; text-style: bold; color: $button-foreground; background: $surface; border: none; border-top: tall $surface-lighten-1; border-bottom: tall $surface-darken-1; }
+Button:focus { text-style: $button-focus-text-style; background-tint: $foreground 5%; }
+Button:hover { border-top: tall $surface; background: $surface-darken-1; }
+Button.primary { color: $button-color-foreground; background: $primary; border-top: tall $primary-lighten-3; border-bottom: tall $primary-darken-3; }
+Button.primary:hover { background: $primary-darken-2; border-top: tall $primary; }
+Button.success { color: $button-color-foreground; background: $success; border-top: tall $success-lighten-2; border-bottom: tall $success-darken-3; }
+Button.success:hover { background: $success-darken-2; border-top: tall $success; }
+Button.warning { color: $button-color-foreground; background: $warning; border-top: tall $warning-lighten-2; border-bottom: tall $warning-darken-3; }
+Button.warning:hover { background: $warning-darken-2; border-top: tall $warning; }
+Button.error { color: $button-color-foreground; background: $error; border-top: tall $error-lighten-2; border-bottom: tall $error-darken-3; }
+Button.error:hover { background: $error-darken-1; border-top: tall $error; }
 Checkbox { height: 1; }
 Collapsible { min-height: 1; }
 DataTable { border: mcgugan-box; min-height: 5; }

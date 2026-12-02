@@ -132,6 +132,9 @@ pub struct Theme {
     pub luminosity_spread: f64,
     /// User-defined variable overrides. Checked before computed shades.
     pub variables: HashMap<String, TcssColor>,
+    /// Overrides for variables that aren't colours, such as
+    /// `button-focus-text-style`, as Textual writes them.
+    pub style_variables: HashMap<String, String>,
 }
 
 impl Theme {
@@ -146,6 +149,15 @@ impl Theme {
         }
         let generated = self.generated();
         tcss_from_textual(generated.get(name)?)
+    }
+
+    /// A theme variable as Textual writes it: a colour, `auto 87%`, or a
+    /// text style such as `b reverse` (`$button-focus-text-style`).
+    pub fn variable(&self, name: &str) -> Option<String> {
+        if let Some(v) = self.style_variables.get(name) {
+            return Some(v.clone());
+        }
+        self.generated().get(name).cloned()
     }
 
     /// This theme as Textual's colour system takes it.
@@ -200,6 +212,12 @@ impl Theme {
                 .iter()
                 .filter_map(|(k, v)| Some((k.clone(), tcss_from_textual(v)?)))
                 .collect(),
+            style_variables: system
+                .variables
+                .iter()
+                .filter(|(_, v)| tcss_from_textual(v).is_none())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -242,6 +260,13 @@ impl Theme {
 /// A colour Textual writes as `#RRGGBB`, `#RRGGBBAA`, or `#RRGGBB N%`.
 /// Anything else (`auto 87%`, a text style) is not a plain colour.
 fn tcss_from_textual(value: &str) -> Option<TcssColor> {
+    if let Some(rest) = value.strip_prefix("auto") {
+        let alpha = match rest.trim() {
+            "" => 1.0,
+            pct => pct.strip_suffix('%')?.parse::<f64>().ok()? / 100.0,
+        };
+        return Some(TcssColor::Auto((alpha * 100.0).round() as u8));
+    }
     let mut parts = value.split_whitespace();
     let mut c = Color::parse(parts.next()?)?;
     if let Some(pct) = parts.next() {

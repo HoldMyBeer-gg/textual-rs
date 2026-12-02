@@ -1,9 +1,10 @@
 //! CSS cascade resolution: applies stylesheets in specificity order to compute final widget styles.
 
+use crate::css::design::Color;
 use crate::css::parser::{parse_stylesheet, Rule};
 use crate::css::selector::{selector_matches, subject_has_focus, Specificity};
 use crate::css::theme::Theme;
-use crate::css::types::{ComputedStyle, Declaration, TcssColor, TcssValue};
+use crate::css::types::{ComputedStyle, Declaration, TcssColor, TcssValue, TextStyle};
 use crate::widget::context::AppContext;
 use crate::widget::WidgetId;
 
@@ -33,6 +34,15 @@ fn resolve_variables(decls: &[Declaration], theme: &Theme) -> Vec<Declaration> {
                     }
                 } else {
                     d.clone()
+                }
+            }
+            TcssValue::TextStyleVariable(ref name) => {
+                match theme.variable(name).and_then(|v| TextStyle::parse(&v)) {
+                    Some(ts) => Declaration {
+                        property: d.property.clone(),
+                        value: TcssValue::TextStyle(ts),
+                    },
+                    None => d.clone(),
                 }
             }
             TcssValue::TintWithVariable(ref name, amount) => match theme.resolve(name) {
@@ -66,6 +76,25 @@ fn apply_tint(style: &mut ComputedStyle) {
         let (r, g, b) = textual_blend((r, g, b), (tr, tg, tb), amount);
         style.background = TcssColor::Rgb(r, g, b);
     }
+}
+
+/// Put the text colour over the background, as Textual does: `auto` is
+/// the background's contrast colour (white or black) at its alpha, and any
+/// colour with alpha is blended over the background.
+fn composite_color(style: &mut ComputedStyle) {
+    let TcssColor::Rgb(r, g, b) = style.background else {
+        return;
+    };
+    let bg = Color::rgb(r.into(), g.into(), b.into());
+    let fg = match style.color {
+        TcssColor::Auto(pct) => bg.contrast_text(f64::from(pct) / 100.0),
+        TcssColor::Rgba(r, g, b, a) => {
+            Color::rgb(r.into(), g.into(), b.into()).with_alpha(f64::from(a) / 255.0)
+        }
+        _ => return,
+    };
+    let c = bg.over(fg).clamped();
+    style.color = TcssColor::Rgb(c.r as u8, c.g as u8, c.b as u8);
 }
 
 /// A parsed TCSS stylesheet with its rules.
@@ -147,8 +176,7 @@ pub(crate) fn resolve_cascade_tracking_focus(
                 .collect();
             let max_spec = matching.iter().map(|sel| sel.specificity()).max();
 
-            let focus_border = matching.iter().any(|sel| subject_has_focus(sel))
-                && rule.declarations.iter().any(|d| d.property == "border");
+            let focus_border = matching.iter().any(|sel| subject_has_focus(sel));
 
             if let Some(spec) = max_spec {
                 let source_order = sheet_idx * 100_000 + rule_idx;
@@ -171,13 +199,10 @@ pub(crate) fn resolve_cascade_tracking_focus(
             .then_with(|| a.2.cmp(&b.2))
     });
 
-    // The focused border is "styled" when the border that wins came from a
-    // :focus rule.
-    let focus_border = matched
-        .iter()
-        .rev()
-        .find(|m| m.4.iter().any(|d| d.property == "border"))
-        .is_some_and(|m| m.3);
+    // Focus is "styled" when a :focus rule applies to the widget: then it
+    // looks as the stylesheets say, as in Textual, with no fallback focus
+    // border on top.
+    let focus_border = matched.iter().any(|m| m.3);
 
     // Apply declarations in order (later overwrites earlier), resolving theme variables
     let mut style = ComputedStyle::default();
@@ -198,6 +223,7 @@ pub(crate) fn resolve_cascade_tracking_focus(
         style.apply_declarations(&resolved);
     }
     apply_tint(&mut style);
+    composite_color(&mut style);
 
     (style, focus_border)
 }

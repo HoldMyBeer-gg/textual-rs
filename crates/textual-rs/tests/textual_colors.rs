@@ -59,3 +59,22 @@ fn every_textual_theme_resolves_textuals_colours() {
         assert!(wrong.is_empty(), "{name}:\n{}", wrong.join("\n"));
     }
 }
+
+#[test]
+fn text_variables_are_auto_contrast_colours() {
+    use textual_rs::css::TcssColor;
+    let theme = textual_rs::css::theme_by_name("textual-dark").unwrap();
+    assert_eq!(theme.resolve("text"), Some(TcssColor::Auto(87)));
+    assert_eq!(theme.resolve("text-muted"), Some(TcssColor::Auto(60)));
+    assert_eq!(theme.resolve("text-disabled"), Some(TcssColor::Auto(38)));
+    assert_eq!(
+        theme.variable("button-focus-text-style").as_deref(),
+        Some("b reverse")
+    );
+    // nord overrides it.
+    let nord = textual_rs::css::theme_by_name("nord").unwrap();
+    assert_eq!(
+        nord.variable("button-focus-text-style").as_deref(),
+        Some("reverse")
+    );
+}

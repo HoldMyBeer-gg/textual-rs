@@ -119,3 +119,84 @@ fn focused_input_is_tinted_toward_the_foreground() {
         "blurred: untinted"
     );
 }
+
+struct InputAndButtons;
+impl Widget for InputAndButtons {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "InputAndButtons"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![
+            Box::new(Input::new("x")),
+            Box::new(textual_rs::Button::new("Go")),
+            Box::new(
+                textual_rs::Button::new("Save")
+                    .with_variant(textual_rs::widget::button::ButtonVariant::Primary),
+            ),
+        ]
+    }
+}
+
+/// Symbol, fg, bg and bold at (x, y).
+fn cell(buf: &Buffer, x: u16, y: u16) -> (String, Color, Color, bool) {
+    let c = buf.cell((x, y)).unwrap();
+    (
+        c.symbol().to_string(),
+        c.fg,
+        c.bg,
+        c.modifier.contains(ratatui::style::Modifier::BOLD),
+    )
+}
+
+fn rgb(hex: u32) -> Color {
+    Color::Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+/// Cells taken from Python Textual 8 rendering the same app at 24x10
+/// (the Input is focused; the buttons are not).
+#[test]
+fn buttons_match_textual() {
+    let app = TestApp::new_styled(24, 10, "", || Box::new(InputAndButtons));
+    let buf = app.buffer();
+    // Default button, rows 3..6: 16 wide (min-width), a light line above
+    // ($surface-lighten-1) and a dark one below ($surface-darken-1).
+    for x in 0..16 {
+        assert_eq!(cell(buf, x, 3).0, "▔", "top at {x}");
+        assert_eq!(
+            (cell(buf, x, 3).1, cell(buf, x, 3).2),
+            (rgb(0x2D2D2D), rgb(0x1E1E1E))
+        );
+        assert_eq!(cell(buf, x, 5).0, "▁", "bottom at {x}");
+        assert_eq!(
+            (cell(buf, x, 5).1, cell(buf, x, 5).2),
+            (rgb(0x0D0D0D), rgb(0x1E1E1E))
+        );
+    }
+    assert_eq!(cell(buf, 16, 3).2, rgb(0x121212), "the button ends at 16");
+    // The label: bold $button-foreground, centred.
+    assert_eq!(
+        cell(buf, 7, 4),
+        ("G".into(), rgb(0xE0E0E0), rgb(0x1E1E1E), true)
+    );
+    assert_eq!(cell(buf, 8, 4).0, "o");
+
+    // Primary: $primary, lines $primary-lighten-3 / $primary-darken-3, text
+    // $button-color-foreground (auto 87%: white at 87% over #0178D4).
+    assert_eq!(
+        (
+            cell(buf, 3, 6).0.as_str(),
+            cell(buf, 3, 6).1,
+            cell(buf, 3, 6).2
+        ),
+        ("▔", rgb(0x6DB2FF), rgb(0x0178D4))
+    );
+    assert_eq!(
+        cell(buf, 6, 7),
+        ("S".into(), rgb(0xDDEDF9), rgb(0x0178D4), true)
+    );
+    assert_eq!(
+        (cell(buf, 3, 8).0.as_str(), cell(buf, 3, 8).1),
+        ("▁", rgb(0x004295))
+    );
+}

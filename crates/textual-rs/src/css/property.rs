@@ -5,7 +5,7 @@ use cssparser_color::Color as ParsedColor;
 
 use crate::css::types::{
     BorderStyle, Declaration, DockEdge, HatchStyle, LayoutDirection, Overflow, Sides, TcssColor,
-    TcssDimension, TcssDisplay, TcssValue, TextAlign, Visibility,
+    TcssDimension, TcssDisplay, TcssValue, TextAlign, TextStyle, Visibility,
 };
 
 /// Try to parse a `$variable` token sequence from the CSS parser.
@@ -81,6 +81,16 @@ fn parse_color<'i>(
     input: &mut Parser<'i, '_>,
 ) -> Result<TcssColor, ParseError<'i, PropertyParseError>> {
     let location = input.current_source_location();
+    // Textual's `auto` / `auto 87%`: contrast text at that alpha.
+    if input.try_parse(|i| i.expect_ident_matching("auto")).is_ok() {
+        let alpha = input
+            .try_parse(|i| match i.next() {
+                Ok(&Token::Percentage { unit_value, .. }) => Ok(unit_value.clamp(0.0, 1.0)),
+                _ => Err(()),
+            })
+            .unwrap_or(1.0);
+        return Ok(TcssColor::Auto((alpha * 100.0).round() as u8));
+    }
     let color = ParsedColor::parse(input).map_err(|e| {
         location.new_custom_error(PropertyParseError::InvalidValue(format!(
             "invalid color: {:?}",
@@ -232,6 +242,24 @@ fn parse_property_value<'i>(
             } else {
                 Ok(Some(TcssValue::Color(parse_color(input)?)))
             }
+        }
+        "text-style" => {
+            if let Some(var_name) = try_parse_variable(input) {
+                return Ok(Some(TcssValue::TextStyleVariable(var_name)));
+            }
+            let mut words = Vec::new();
+            while let Ok(word) = input.try_parse(|i| i.expect_ident_cloned()) {
+                words.push(word.to_string());
+            }
+            TextStyle::parse(&words.join(" "))
+                .filter(|_| !words.is_empty())
+                .map(|ts| Some(TcssValue::TextStyle(ts)))
+                .ok_or_else(|| {
+                    location.new_custom_error(PropertyParseError::InvalidValue(format!(
+                        "unknown text-style: {}",
+                        words.join(" ")
+                    )))
+                })
         }
         "background-tint" => {
             let var = try_parse_variable(input);

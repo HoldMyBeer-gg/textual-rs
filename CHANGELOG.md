@@ -8,15 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.9.0] - 2026-12-02
 
-Theme colours are now Python Textual's, computed the way Textual computes them. Minor bump: most themes' colours change, some a level and some (textual-light, panels) visibly.
+Theme colours are now Python Textual's, computed the way Textual computes them, and Button looks like Textual's. Minor bump: most themes' colours change, some a level and some (textual-light, panels) visibly; Button's look and focus change.
 
 ### Added
+- Button follows Textual's DEFAULT_CSS: a light tall line above and a dark one below instead of a box, bold label, `width: auto` with `min-width: 16`, hover and the primary, success, warning and error variants with Textual's shades and text colours, checked cell by cell against Textual
+- `text-style` (`bold`, `italic`, `underline`, `reverse`, `strike`, `dim`, `blink`, `none`, `not ...`), including theme style variables such as `$button-focus-text-style`
+- `auto` colours (`color: auto 87%`): white or black, whichever contrasts with the background. `$text`, `$text-muted`, `$text-disabled` and `$button-color-foreground` now resolve. Text colours with alpha are blended over the background, as Textual does
+- `Widget::content_width`, so `width: auto` can size a widget to its content plus padding and border, as Textual does; Button uses it
 - `border-top`, `border-right`, `border-bottom` and `border-left`, each with its own style and colour, drawn edge by edge as Textual draws them (a lone top or bottom edge spans the full width). `border` resets all four. Textual's Button uses these
 - All 19 of Textual's built-in themes (all but `textual-ansi`), generated from Textual's own definitions by `scripts/gen_textual_themes.py`: adds monokai, flexoki, the catppuccin latte, frappe and macchiato variants, solarized light and dark, the three rose-pine themes and atom-one dark and light
 - Every colour variable Textual's `ColorSystem` generates: `$text-primary` and its family, `$primary-muted` and its family, `$foreground-muted`, `$boost`, `$surface-active`, `$block-cursor-*`, `$scrollbar*`, `$footer-*`, `$input-*`, `$markdown-h1-color` and the rest, plus theme overrides such as catppuccin's `$border`
 - `css::design`, a port of Textual's colour system (`Color`, `ColorSystem`), and `Theme::from_color_system` / `Theme::color_system` to go between the two
 
 ### Changed
+- A widget any `:focus` rule applies to, built-in ones included, is drawn exactly as the stylesheets say when focused, as in Textual. So `Input { border: ... }` keeps its colour when focused, and a focused Button shows Textual's bold reverse label instead of a green heavy border. The green fallback remains for widgets no `:focus` rule applies to
+- Button's label is bold because of `text-style: bold` in its defaults, not hard-coded, so a stylesheet can turn it off
 - Shades (`-lighten-N`, `-darken-N`) move lightness in CIE-Lab as Textual does, not in HSL, and every variable matches Textual's value exactly for every built-in theme (checked against Textual's own output)
 - `$panel` adds Textual's boost on dark themes (textual-dark `#242F38`, was `#1B2730`), and the built-in themes take Textual's definitions: textual-light is Textual's (primary `#004578`, background `#E0E0E0`), tokyo-night, gruvbox and catppuccin-mocha change primary
 - `catppuccin` is now named `catppuccin-mocha`; `theme_by_name("catppuccin")` still finds it

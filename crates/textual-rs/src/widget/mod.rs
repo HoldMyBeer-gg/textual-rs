@@ -137,6 +137,13 @@ pub trait Widget: 'static {
     /// Must be unique per widget type. Convention: PascalCase matching the struct name.
     fn widget_type_name(&self) -> &'static str;
 
+    /// The width of this widget's content in cells, for `width: auto`
+    /// (Textual sizes such a widget to its content, plus padding and
+    /// border). `None`, the default, keeps `auto` filling the row.
+    fn content_width(&self) -> Option<u16> {
+        None
+    }
+
     /// CSS class names applied to this widget instance (e.g., `&["primary", "active"]`).
     ///
     /// Used for class selector rules: `.primary { background: green; }`.

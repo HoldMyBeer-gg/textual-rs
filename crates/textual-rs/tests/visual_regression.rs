@@ -694,8 +694,8 @@ fn tab_bar_active_tab_is_bold_underlined() {
 
 #[test]
 fn button_renders_bold_centered_label() {
-    // Use bare TestApp so the button IS the root widget and gets full area
-    let app = TestApp::new(20, 3, || Box::new(Button::new("OK")));
+    // Styled, so Button's built-in rule (Textual's `text-style: bold`) applies.
+    let app = TestApp::new_styled(20, 3, "", || Box::new(Button::new("OK")));
     let buf = app.buffer();
 
     // Find "OK" in the buffer -- scan all cells for a cell containing "O" followed by "K"
@@ -713,7 +713,7 @@ fn button_renders_bold_centered_label() {
     let y = found_row.expect("Button label 'OK' should appear in buffer");
     let x = found_col.unwrap();
 
-    // Label should be BOLD -- Button.render always adds Modifier::BOLD
+    // Label should be BOLD, from the built-in `text-style: bold`
     assert!(
         cell_has_modifier(buf, x, y, Modifier::BOLD),
         "Button label should be BOLD at ({}, {}), modifier: {:?}",
