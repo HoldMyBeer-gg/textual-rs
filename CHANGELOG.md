@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-01
+
+### Fixed
+- The install lines in the README and guide named 0.3, 0.2 and 0.6. They say 0.7 now, and a test keeps them on the current version
+
 ## [0.7.1] - 2026-12-01
 
 ### Fixed
