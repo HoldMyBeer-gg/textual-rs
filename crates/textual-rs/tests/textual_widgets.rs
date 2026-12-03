@@ -200,3 +200,59 @@ fn buttons_match_textual() {
         ("▁", rgb(0x004295))
     );
 }
+
+/// Textual: `&>.input--placeholder { color: $text-disabled; }`, which is
+/// `auto 38%` over the field's background, not a dimmed foreground.
+/// Cells from Python Textual 8 rendering `TwoInputs` at 30x6.
+#[test]
+fn placeholder_is_text_disabled() {
+    let app = app();
+    let buf = app.buffer();
+    let modifier = |x, y| buf.cell((x, y)).unwrap().modifier;
+    // Blurred field: #737373 over $surface.
+    for x in 3..6 {
+        assert_eq!(cell(buf, x, 4).1, rgb(0x737373), "blurred at {x}");
+        assert!(!modifier(x, 4).contains(ratatui::style::Modifier::DIM));
+    }
+    // Focused field: the same 38% over the tinted #272727.
+    for x in 4..8 {
+        assert_eq!(
+            (cell(buf, x, 1).1, cell(buf, x, 1).2),
+            (rgb(0x797979), rgb(0x272727)),
+            "focused at {x}"
+        );
+        assert!(!modifier(x, 1).contains(ratatui::style::Modifier::DIM));
+    }
+}
+
+/// Textual: `&>.input--cursor { background: $input-cursor-background;
+/// color: $input-cursor-foreground; }`: #121212 on #E0E0E0 in
+/// textual-dark, drawn in those colours rather than reversed.
+#[tokio::test]
+async fn cursor_is_input_cursor_colours() {
+    let mut app = app();
+    let reversed = |buf: &Buffer, x, y| {
+        buf.cell((x, y))
+            .unwrap()
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    };
+    let buf = app.buffer();
+    // On the placeholder's first character.
+    assert_eq!(
+        cell(buf, 3, 1),
+        ("P".into(), rgb(0x121212), rgb(0xE0E0E0), false)
+    );
+    assert!(!reversed(buf, 3, 1));
+
+    // After typed text.
+    app.pilot().type_text("ab").await;
+    let buf = app.buffer();
+    assert_eq!(cell(buf, 3, 1).0, "a");
+    assert_eq!(
+        (cell(buf, 5, 1).1, cell(buf, 5, 1).2),
+        (rgb(0x121212), rgb(0xE0E0E0)),
+        "cursor at the end"
+    );
+    assert!(!reversed(buf, 5, 1));
+}

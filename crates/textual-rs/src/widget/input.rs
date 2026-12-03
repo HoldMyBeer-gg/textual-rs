@@ -628,21 +628,30 @@ impl Widget for Input {
         // Determine if focused
         let focused = ctx.focused_widget == self.own_id.get();
 
+        // Textual: `&>.input--cursor { background: $input-cursor-background;
+        // color: $input-cursor-foreground; }`. Themes without those colours
+        // fall back to reversing the text.
+        let cursor_style = match (
+            ctx.theme_color_over("input-cursor-background", base_style.bg),
+            ctx.theme_color_over("input-cursor-foreground", base_style.bg),
+        ) {
+            (Some(bg), Some(fg)) => base_style.bg(bg).fg(fg),
+            _ => base_style.add_modifier(Modifier::REVERSED),
+        };
+
         if val.is_empty() && !self.placeholder.is_empty() {
             // The placeholder shows until something is typed, focused or not,
             // with the cursor on its first character when focused (Textual).
+            // Textual: `&>.input--placeholder { color: $text-disabled; }`.
             let display: String = self.placeholder.chars().take(area.width as usize).collect();
-            buf.set_string(
-                area.x,
-                area.y,
-                &display,
-                base_style.add_modifier(Modifier::DIM),
-            );
+            let placeholder_style = match ctx.theme_color_over("text-disabled", base_style.bg) {
+                Some(fg) => base_style.fg(fg),
+                None => base_style.add_modifier(Modifier::DIM),
+            };
+            buf.set_string(area.x, area.y, &display, placeholder_style);
             if focused {
-                if let Some(cell) = buf.cell_mut((area.x, area.y)) {
-                    cell.modifier.remove(Modifier::DIM);
-                    cell.modifier.insert(Modifier::REVERSED);
-                }
+                let first: String = display.chars().take(1).collect();
+                buf.set_string(area.x, area.y, &first, cursor_style);
             }
             return;
         }
@@ -700,7 +709,7 @@ impl Widget for Input {
                 if is_invalid {
                     base_style.fg(Color::Red).add_modifier(Modifier::REVERSED)
                 } else {
-                    base_style.add_modifier(Modifier::REVERSED)
+                    cursor_style
                 }
             } else if is_invalid {
                 base_style.fg(Color::Red)
@@ -715,12 +724,12 @@ impl Widget for Input {
             let cursor_col =
                 area.x + (cursor_char_idx - view_start).min(area.width as usize - 1) as u16;
             if cursor_col < area.x + area.width {
-                let cursor_style = if is_invalid {
+                let end_style = if is_invalid {
                     base_style.fg(Color::Red).add_modifier(Modifier::REVERSED)
                 } else {
-                    base_style.add_modifier(Modifier::REVERSED)
+                    cursor_style
                 };
-                buf.set_string(cursor_col, area.y, " ", cursor_style);
+                buf.set_string(cursor_col, area.y, " ", end_style);
             }
         }
     }
