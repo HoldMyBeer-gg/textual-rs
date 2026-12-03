@@ -16,8 +16,8 @@ use textual_rs::widget::radio::{RadioButton, RadioSet};
 use textual_rs::widget::select::Select;
 use textual_rs::widget::switch::Switch;
 use textual_rs::widget::tabs::Tabs;
-use textual_rs::widget::tree_view::{Tree, TreeNode};
 use textual_rs::widget::tree::push_screen;
+use textual_rs::widget::tree_view::{Tree, TreeNode};
 use textual_rs::Widget;
 
 fn builtins() -> Vec<Box<dyn Widget>> {
