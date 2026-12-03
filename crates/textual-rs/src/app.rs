@@ -1,5 +1,6 @@
 //! Core application runtime: event loop, widget tree management, and rendering.
 
+use crate::event::keybinding::KeyBinding;
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
@@ -135,7 +136,21 @@ pub struct App {
     /// When `true`, skip flushing OSC 8 hyperlinks to stdout after each frame.
     /// Set by test harnesses that use TestBackend.
     skip_hyperlink_flush: bool,
+    /// See [`App::with_priority_bindings`]. Default: Ctrl+Q quits.
+    priority_bindings: &'static [KeyBinding],
+    /// See [`App::on_app_action`].
+    #[allow(clippy::type_complexity)]
+    app_action: Option<Box<dyn Fn(&str, &AppContext)>>,
 }
+
+/// The App's default priority bindings, as Textual's `App.BINDINGS`.
+pub static DEFAULT_PRIORITY_BINDINGS: &[KeyBinding] = &[KeyBinding {
+    key: KeyCode::Char('q'),
+    modifiers: KeyModifiers::CONTROL,
+    action: "quit",
+    description: "Quit",
+    show: false,
+}];
 
 /// A CSS file being watched for changes (hot-reload support).
 struct WatchedCss {
@@ -193,6 +208,8 @@ impl App {
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: false,
+            priority_bindings: DEFAULT_PRIORITY_BINDINGS,
+            app_action: None,
         }
     }
 
@@ -229,6 +246,8 @@ impl App {
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: true,
+            priority_bindings: DEFAULT_PRIORITY_BINDINGS,
+            app_action: None,
         }
     }
 
@@ -500,6 +519,51 @@ impl App {
     pub fn set_theme(&mut self, theme: crate::css::theme::Theme) {
         self.ctx.set_theme(theme);
         self.needs_full_sync = true;
+    }
+
+    /// Key bindings on the App itself, as Textual's `App.BINDINGS`: they
+    /// work whichever screen is on top, modals included, when the focused
+    /// widget and its ancestors have no binding for the key. Their actions
+    /// go to [`App::on_app_action`]; `"quit"` quits. Bindings with
+    /// `show: true` appear in every Footer.
+    pub fn with_bindings(mut self, bindings: &'static [KeyBinding]) -> Self {
+        self.ctx.app_bindings = bindings;
+        self
+    }
+
+    /// Bindings checked before the focused widget's, whichever screen is on
+    /// top: Textual's `priority=True`. They replace the default, Ctrl+Q to
+    /// quit ([`DEFAULT_PRIORITY_BINDINGS`]); pass `&[]` to have none.
+    pub fn with_priority_bindings(mut self, bindings: &'static [KeyBinding]) -> Self {
+        self.priority_bindings = bindings;
+        self
+    }
+
+    /// Handler for the actions of [`App::with_bindings`] and
+    /// [`App::with_priority_bindings`] other than `"quit"`.
+    pub fn on_app_action<F: Fn(&str, &AppContext) + 'static>(mut self, f: F) -> Self {
+        self.app_action = Some(Box::new(f));
+        self
+    }
+
+    /// Run an App binding's action.
+    fn run_app_action(&self, action: &str) {
+        if action == "quit" {
+            self.ctx.quit();
+        } else if let Some(f) = &self.app_action {
+            f(action, &self.ctx);
+        }
+    }
+
+    /// The first of `bindings` matching `k`, run as an App action.
+    fn try_app_bindings(&self, bindings: &[KeyBinding], k: &crossterm::event::KeyEvent) -> bool {
+        match bindings.iter().find(|b| b.matches(k.code, k.modifiers)) {
+            Some(b) => {
+                self.run_app_action(b.action);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Override the key binding used to cycle through built-in themes.
@@ -1030,6 +1094,10 @@ impl App {
     /// Handle a key event: check bindings, dispatch to focused widget, advance focus on Tab.
     /// Returns true if the event was handled by a binding or on_event handler.
     pub fn handle_key_event(&mut self, k: crossterm::event::KeyEvent) -> bool {
+        // Priority App bindings come first, overlays and modals included.
+        if self.try_app_bindings(self.priority_bindings, &k) {
+            return true;
+        }
         // 0a. If overlay is active, route keys to it
         if self.ctx.active_overlay.borrow().is_some() {
             {
@@ -1093,6 +1161,11 @@ impl App {
                     }
                 }
             }
+        }
+
+        // 1b. The App's own bindings, after the top screen's chain.
+        if !handled {
+            handled = self.try_app_bindings(self.ctx.app_bindings, &k);
         }
 
         // 2. If not handled by binding, dispatch as key event to focused widget, then bubble.

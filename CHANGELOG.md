@@ -8,12 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.10.0] - 2026-12-03
 
-Copy and paste as Python Textual does them. Minor bump: `AppEvent` has a new `Paste` variant.
+Copy and paste as Python Textual does them, and bindings on the App. Minor bump: `AppEvent` has a new `Paste` variant, and Ctrl+Q now quits by default.
 
 ### Added
 - `AppContext::copy_to_clipboard`, `clipboard` and `paste_text`: copied text is kept by the app and sent to the terminal with OSC 52 (Textual's `copy_to_clipboard`), which works over ssh and needs no display server
 - Bracketed paste: a terminal paste arrives whole as `event::Paste`, sent to the focused widget and bubbled up, instead of one key event per character. Input takes the first line (as Textual's does), so a pasted newline no longer submits it part way; TextArea takes all of it
 - `AppEvent::Paste`
+- Bindings on the App itself, as Textual's `App.BINDINGS`: `App::with_bindings` (checked after the focus chain, whichever screen is on top, so modals included; `show: true` ones appear in every Footer), `App::with_priority_bindings` (checked before it) and `App::on_app_action` for their actions. `TestApp::quit_requested`
 
 ### Fixed
 - Copy on Linux: the system clipboard handle is now kept for the life of the app (the clipboard is served by the process that set it, so text copied with a short-lived handle could vanish), and arboard's Wayland support is on
@@ -21,6 +22,7 @@ Copy and paste as Python Textual does them. Minor bump: `AppEvent` has a new `Pa
 
 ### Changed
 - Input and TextArea copy and cut through `copy_to_clipboard` instead of creating a clipboard handle each time
+- Ctrl+Q quits from any screen by default, a priority App binding as in Textual. Replace it with `App::with_priority_bindings`
 
 ## [0.9.7] - 2026-12-03
 

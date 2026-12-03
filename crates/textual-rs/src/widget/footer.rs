@@ -79,6 +79,12 @@ impl Widget for Footer {
                 ));
             }
         }
+        for kb in ctx.app_bindings.iter().filter(|kb| kb.show) {
+            let key = format_binding(&kb.key, kb.modifiers);
+            if !bindings.iter().any(|(k, _)| *k == key) {
+                bindings.push((key, kb.description.to_string()));
+            }
+        }
         bindings.push(("Tab".to_string(), "Focus".to_string()));
         bindings.push(("Ctrl+P".to_string(), "Palette".to_string()));
 
