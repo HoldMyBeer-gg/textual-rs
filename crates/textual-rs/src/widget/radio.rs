@@ -84,7 +84,7 @@ static RADIO_BUTTON_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "select",
         description: "Select",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Enter,

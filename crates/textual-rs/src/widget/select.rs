@@ -53,7 +53,7 @@ static SELECT_BINDINGS: &[KeyBinding] = &[KeyBinding {
     modifiers: KeyModifiers::NONE,
     action: "open",
     description: "Open",
-    show: true,
+    show: false,
 }];
 
 impl Widget for Select {
@@ -174,14 +174,14 @@ static OVERLAY_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "select",
         description: "Select",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Esc,
         modifiers: KeyModifiers::NONE,
         action: "cancel",
         description: "Cancel",
-        show: true,
+        show: false,
     },
 ];
 

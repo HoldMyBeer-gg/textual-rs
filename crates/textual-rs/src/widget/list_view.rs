@@ -97,7 +97,7 @@ static LIST_VIEW_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "select",
         description: "Select",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Home,

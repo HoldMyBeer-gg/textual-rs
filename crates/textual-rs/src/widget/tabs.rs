@@ -230,14 +230,14 @@ static TAB_BAR_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "prev_tab",
         description: "Prev tab",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Right,
         modifiers: KeyModifiers::NONE,
         action: "next_tab",
         description: "Next tab",
-        show: true,
+        show: false,
     },
 ];
 

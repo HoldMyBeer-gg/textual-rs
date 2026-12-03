@@ -53,7 +53,7 @@ static COLLAPSIBLE_BINDINGS: &[KeyBinding] = &[KeyBinding {
     modifiers: KeyModifiers::NONE,
     action: "toggle",
     description: "Toggle",
-    show: true,
+    show: false,
 }];
 
 impl Widget for Collapsible {

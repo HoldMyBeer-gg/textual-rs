@@ -233,14 +233,14 @@ static TREE_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "select",
         description: "Select",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Char(' '),
         modifiers: KeyModifiers::NONE,
         action: "toggle",
         description: "Expand/Collapse",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Right,
