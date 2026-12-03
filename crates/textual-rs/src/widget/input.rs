@@ -47,6 +47,8 @@ pub struct Input {
     cursor_pos: Cell<usize>,
     /// When Some, text between anchor and cursor_pos is selected (byte offsets).
     selection_anchor: Cell<Option<usize>>,
+    /// Whether the last render was focused, to catch the moment focus arrives.
+    was_focused: Cell<bool>,
     own_id: Cell<Option<WidgetId>>,
 }
 
@@ -61,8 +63,18 @@ impl Input {
             valid: Cell::new(true),
             cursor_pos: Cell::new(0),
             selection_anchor: Cell::new(None),
+            was_focused: Cell::new(false),
             own_id: Cell::new(None),
         }
+    }
+
+    /// Start with `value` in the field, the cursor at its end (Textual's
+    /// `Input(value=...)`).
+    pub fn with_value(self, value: impl Into<String>) -> Self {
+        let value = value.into();
+        self.cursor_pos.set(value.len());
+        self.value.set(value);
+        self
     }
 
     /// Enable password mode -- characters are rendered as `*`.
@@ -623,10 +635,17 @@ impl Widget for Input {
             .unwrap_or_default();
 
         let val = self.value.get_untracked();
-        let pos = self.cursor_pos.get();
 
         // Determine if focused
         let focused = ctx.focused_widget == self.own_id.get();
+        // Textual's select_on_focus: gaining focus selects the whole value,
+        // with the cursor at its end.
+        if focused && !self.was_focused.get() && !val.is_empty() {
+            self.selection_anchor.set(Some(0));
+            self.cursor_pos.set(val.len());
+        }
+        self.was_focused.set(focused);
+        let pos = self.cursor_pos.get();
 
         // Textual: `&>.input--cursor { background: $input-cursor-background;
         // color: $input-cursor-foreground; }`. Themes without those colours
@@ -638,6 +657,13 @@ impl Widget for Input {
             (Some(bg), Some(fg)) => base_style.bg(bg).fg(fg),
             _ => base_style.add_modifier(Modifier::REVERSED),
         };
+        // Textual: `&>.input--selection { background:
+        // $input-selection-background; }`, drawn only while focused.
+        let selection_style =
+            match ctx.theme_color_over("input-selection-background", base_style.bg) {
+                Some(bg) => base_style.bg(bg),
+                None => base_style.add_modifier(Modifier::REVERSED),
+            };
 
         if val.is_empty() && !self.placeholder.is_empty() {
             // The placeholder shows until something is typed, focused or not,
@@ -671,11 +697,14 @@ impl Widget for Input {
         let cursor_char_idx = val[..pos.min(val_bytes_len)].chars().count();
 
         // Convert selection range to char indices (if any)
-        let sel_char_range = self.selected_range().map(|(start_byte, end_byte)| {
-            let start_char = val[..start_byte.min(val_bytes_len)].chars().count();
-            let end_char = val[..end_byte.min(val_bytes_len)].chars().count();
-            (start_char, end_char)
-        });
+        let sel_char_range =
+            self.selected_range()
+                .filter(|_| focused)
+                .map(|(start_byte, end_byte)| {
+                    let start_char = val[..start_byte.min(val_bytes_len)].chars().count();
+                    let end_char = val[..end_byte.min(val_bytes_len)].chars().count();
+                    (start_char, end_char)
+                });
 
         let max_cols = area.width as usize;
         // Scroll view if cursor is beyond display area
@@ -698,18 +727,18 @@ impl Widget for Input {
                 .map(|(s, e)| char_idx >= s && char_idx < e)
                 .unwrap_or(false);
 
-            let style = if in_selection {
-                // Selected text gets REVERSED style
-                if is_invalid {
-                    base_style.fg(Color::Red).add_modifier(Modifier::REVERSED)
-                } else {
-                    base_style.add_modifier(Modifier::REVERSED)
-                }
-            } else if char_idx == cursor_char_idx && focused {
+            // The cursor is drawn over the selection, as in Textual.
+            let style = if char_idx == cursor_char_idx && focused {
                 if is_invalid {
                     base_style.fg(Color::Red).add_modifier(Modifier::REVERSED)
                 } else {
                     cursor_style
+                }
+            } else if in_selection {
+                if is_invalid {
+                    selection_style.fg(Color::Red)
+                } else {
+                    selection_style
                 }
             } else if is_invalid {
                 base_style.fg(Color::Red)
