@@ -242,7 +242,7 @@ static DATA_TABLE_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "select_row",
         description: "Select",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Home,
@@ -263,7 +263,7 @@ static DATA_TABLE_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "sort_column",
         description: "Sort",
-        show: true,
+        show: false,
     },
 ];
 

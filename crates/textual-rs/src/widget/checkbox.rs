@@ -48,7 +48,7 @@ static CHECKBOX_BINDINGS: &[KeyBinding] = &[
         modifiers: KeyModifiers::NONE,
         action: "toggle",
         description: "Toggle",
-        show: true,
+        show: false,
     },
     KeyBinding {
         key: KeyCode::Enter,

@@ -424,7 +424,7 @@ fn on_action(&self, action: &str, ctx: &AppContext) {
 }
 ```
 
-Bindings with `show: true` appear in the `Footer` widget and the command palette. The Footer lists the focused widget's bindings, then the active screen's; a screen binding on a key the focused widget also binds is hidden, because the focused widget gets that key first.
+Bindings with `show: true` appear in the `Footer` widget and the command palette. The Footer lists the focused widget's bindings, then the active screen's; a screen binding on a key the focused widget also binds is hidden, because the focused widget gets that key first. Built-in widgets' bindings (Checkbox's space, DataTable's arrows and so on) are `show: false`, as in Python Textual, so neither lists them.
 
 ### Event Bubbling
 

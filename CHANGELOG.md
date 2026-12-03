@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-03
+
+### Fixed
+- The command palette no longer lists one unlabelled "Toggle" per Checkbox (or Switch, Collapsible, RadioButton). Built-in widgets' key bindings are now `show: false`, as they are in Python Textual 8, so they appear in neither the palette nor the Footer: Checkbox, Switch, Collapsible, Tree, Tabs, ListView, Select, DataTable, RadioButton and RadioSet. The keys still work; your own widgets' `show: true` bindings are listed as before
+
 ## [0.9.2] - 2026-12-02
 
 Input selects its value on focus and draws selections in Textual's colour.
