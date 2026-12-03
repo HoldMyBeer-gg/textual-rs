@@ -151,3 +151,42 @@ fn a_footer_beneath_a_modal_is_not_clickable() {
     click(&mut app, x, ROWS - 1);
     assert!(LOG.with(|l| l.borrow().is_empty()));
 }
+
+fn rgb(c: Color) -> (u8, u8, u8) {
+    match c {
+        Color::Rgb(r, g, b) => (r, g, b),
+        other => panic!("not rgb: {other:?}"),
+    }
+}
+
+/// Hover gains emphasis rather than greying out: the badge keeps its hue and
+/// gets lighter, and the description's text gets brighter.
+#[test]
+fn hover_brightens_rather_than_greys() {
+    let mut app = app();
+    let badge = col(&app, " s ") + 1;
+    let desc = col(&app, "Save");
+    let cell = |app: &TestApp, x| app.buffer().cell((x, ROWS - 1)).unwrap().clone();
+    let (badge_before, desc_before) = (cell(&app, badge), cell(&app, desc));
+    mouse(&mut app, MouseEventKind::Moved, desc, ROWS - 1);
+    let (badge_after, desc_after) = (cell(&app, badge), cell(&app, desc));
+
+    let (r0, g0, b0) = rgb(badge_before.bg);
+    let (r1, g1, b1) = rgb(badge_after.bg);
+    assert!(
+        r1 >= r0 && g1 >= g0 && b1 >= b0,
+        "badge darker: {badge_after:?}"
+    );
+    assert_ne!((r1, g1, b1), (r0, g0, b0), "badge unchanged");
+    // Still the badge's hue: blue stays its strongest channel.
+    assert!(b1 >= r1, "badge lost its colour: {badge_after:?}");
+
+    let lum = |c: Color| {
+        let (r, g, b) = rgb(c);
+        r as u32 + g as u32 + b as u32
+    };
+    assert!(
+        lum(desc_after.fg) > lum(desc_before.fg),
+        "description not brighter"
+    );
+}

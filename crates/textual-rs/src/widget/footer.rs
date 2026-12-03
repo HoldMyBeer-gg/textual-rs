@@ -150,9 +150,17 @@ impl Widget for Footer {
             let hovered = pointer
                 .is_some_and(|(px, py)| chip.contains(ratatui::layout::Position::new(px, py)));
             let (mut ks, mut ds) = (key_style, desc_style);
-            if let (true, Some(bg)) = (hovered && clickable, hover_bg) {
-                ks = ks.bg(bg);
-                ds = ds.bg(bg);
+            if hovered && clickable {
+                // Emphasis, not a greyed look: the badge keeps its colour,
+                // lightened, and the description's text turns bright on
+                // Textual's $block-hover-background.
+                ks = ks.bg(Color::Rgb(102, 229, 255));
+                ds = ds.fg(ctx
+                    .theme_color_over("foreground", None)
+                    .unwrap_or(Color::Rgb(224, 224, 224)));
+                if let Some(bg) = hover_bg {
+                    ds = ds.bg(bg);
+                }
             }
             buf.set_string(x, area.y, &key_text, ks);
             buf.set_string(x + key_len, area.y, &display, ds);
