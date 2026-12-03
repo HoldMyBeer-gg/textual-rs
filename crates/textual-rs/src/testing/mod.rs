@@ -106,6 +106,11 @@ impl TestApp {
         Pilot::new(self)
     }
 
+    /// True once something asked the app to quit ([`AppContext::quit`]).
+    pub fn quit_requested(&self) -> bool {
+        self.app.ctx().quit_requested.get()
+    }
+
     /// Access the AppContext for state assertions (focus, widget ids, etc.).
     pub fn ctx(&self) -> &AppContext {
         self.app.ctx()

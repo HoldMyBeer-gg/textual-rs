@@ -221,3 +221,22 @@ fn bracketed_paste_reaches_the_input_whole_and_first_line_only() {
     let text = term.text();
     assert!(!text.contains("zz"), "second line typed in:\n{text}");
 }
+
+/// Ctrl+Q is the app's own priority binding, as in Textual: it quits from
+/// inside a modal, which no screen's bindings reach.
+#[test]
+fn ctrl_q_quits_from_inside_a_modal() {
+    let mut term = Term::spawn("modal");
+    term.wait("the base screen", |s| s.contains("BASE"));
+    term.send(b"m");
+    term.wait("the modal", |s| s.contains("MODAL"));
+    term.send(b"\x11");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = term.child.try_wait() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("still running after Ctrl+Q; screen:\n{}", term.text());
+}

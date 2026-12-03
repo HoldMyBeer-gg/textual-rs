@@ -1036,26 +1036,49 @@ These work everywhere in a textual-rs application:
 |-----|--------|
 | `Tab` | Cycle focus to next focusable widget |
 | `Shift+Tab` | Cycle focus backward |
+| `Ctrl+Q` | Quit the application, from any screen (a priority App binding, as in Textual) |
 | `Ctrl+C` (twice) | Quit the application |
-| `Ctrl+T` | Cycle through built-in themes |
+| `F5` | Cycle through built-in themes (`App::with_theme_cycle_key`) |
 | `Ctrl+P` | Open command palette |
 | Right-click | Open context menu (if widget provides items) |
+
+### App bindings
+
+A widget's bindings reach it only through the focus chain of the screen on top, so a key bound on one screen does nothing while a modal is open. Keys that must always work go on the App itself, as Textual's `App.BINDINGS`:
+
+```rust
+static APP_KEYS: &[KeyBinding] = &[KeyBinding {
+    key: KeyCode::Char('r'),
+    modifiers: KeyModifiers::CONTROL,
+    action: "refresh",
+    description: "Refresh",
+    show: true,
+}];
+
+App::new(|| Box::new(MainScreen))
+    .with_bindings(APP_KEYS)
+    .on_app_action(|action, ctx| {
+        if action == "refresh" {
+            ctx.toast_info("Refreshing");
+        }
+    })
+```
+
+- `with_bindings`: checked after the focused widget and its ancestors find no binding for the key, whichever screen is on top. Bindings with `show: true` appear in every Footer.
+- `with_priority_bindings`: checked before the focused widget, as Textual's `priority=True`. They replace the default, Ctrl+Q to quit (`DEFAULT_PRIORITY_BINDINGS`); pass `&[]` to have none, or include that binding to keep it.
+- The action `"quit"` quits; every other action goes to `on_app_action`.
 
 ### Quitting programmatically
 
 Call `ctx.quit()` from any `on_action` handler to exit cleanly:
 
 ```rust
-KeyBinding { key: KeyCode::Char('q'), modifiers: KeyModifiers::NONE, action: "quit", description: "Quit", show: true },
-
 fn on_action(&self, action: &str, ctx: &AppContext) {
     if action == "quit" {
         ctx.quit();
     }
 }
 ```
-
-There is no global `q` binding — quit behaviour is the application's responsibility.
 
 ---
 

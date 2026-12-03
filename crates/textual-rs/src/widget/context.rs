@@ -52,6 +52,11 @@ pub struct AppContext {
     /// The screen whose widgets are being drawn right now (a Footer beneath
     /// a modal shows its own screen's keys).
     pub(crate) rendering_screen: std::cell::Cell<Option<WidgetId>>,
+    /// The App's own bindings (see [`App::with_bindings`](crate::App::with_bindings)),
+    /// for the Footer.
+    pub(crate) app_bindings: &'static [crate::event::keybinding::KeyBinding],
+    /// Set by [`AppContext::quit`].
+    pub(crate) quit_requested: std::cell::Cell<bool>,
     /// Widgets scheduled to receive `on_mount` on the next event loop tick.
     pub pending_mounts: Vec<WidgetId>,
     /// Temporary input buffer for demo purposes (Phase 3 replaces with proper reactive state).
@@ -171,6 +176,8 @@ impl AppContext {
             osc52: RefCell::new(Vec::new()),
             system_clipboard: false,
             rendering_screen: std::cell::Cell::new(None),
+            app_bindings: &[],
+            quit_requested: std::cell::Cell::new(false),
             pending_mounts: Vec::new(),
             input_buffer: String::new(),
             event_tx: None,
@@ -661,6 +668,7 @@ impl AppContext {
 
     /// Request a clean application exit. The event loop will break after the current frame.
     pub fn quit(&self) {
+        self.quit_requested.set(true);
         if let Some(tx) = &self.event_tx {
             let _ = tx.send(AppEvent::Quit);
         }
