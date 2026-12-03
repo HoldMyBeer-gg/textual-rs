@@ -1,0 +1,198 @@
+//! End to end: the app runs in a real pseudo-terminal, gets real bytes and
+//! its screen is read back with a terminal emulator (vt100). TestApp calls
+//! the handlers directly; these tests go through `App::run`, its input
+//! reader and its event loop, where a terminal is attached.
+//!
+//! The test binary runs itself as the app: `child` does nothing unless
+//! `TEXTUAL_E2E` names a scenario.
+#![cfg(unix)]
+
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use textual_rs::event::keybinding::KeyBinding;
+use textual_rs::widget::context::AppContext;
+use textual_rs::widget::screen::ModalScreen;
+use textual_rs::widget::EventPropagation;
+use textual_rs::{App, Widget};
+
+const SCENARIO: &str = "TEXTUAL_E2E";
+
+// ---------------------------------------------------------------------------
+// The apps the scenarios run.
+// ---------------------------------------------------------------------------
+
+static CLOSE: &[KeyBinding] = &[KeyBinding {
+    key: KeyCode::Esc,
+    modifiers: KeyModifiers::NONE,
+    action: "close",
+    description: "Close",
+    show: true,
+}];
+
+/// A focusable leaf with no bindings (the ListView in witt's popup).
+struct Leaf;
+impl Widget for Leaf {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        buf.set_string(area.x, area.y, "MODAL", ratatui::style::Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Leaf"
+    }
+    fn can_focus(&self) -> bool {
+        true
+    }
+}
+
+/// The leaf's parent, binding Esc (SavedPlaces).
+struct Holder;
+impl Widget for Holder {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "Holder"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(Leaf)]
+    }
+    fn key_bindings(&self) -> &[KeyBinding] {
+        CLOSE
+    }
+    fn on_action(&self, action: &str, ctx: &AppContext) {
+        if action == "close" {
+            ctx.pop_screen_deferred();
+        }
+    }
+}
+
+/// `m` opens the modal, `q` quits.
+struct Base;
+impl Widget for Base {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        buf.set_string(area.x, area.y + 5, "BASE", ratatui::style::Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Base"
+    }
+    fn on_event(&self, event: &dyn std::any::Any, ctx: &AppContext) -> EventPropagation {
+        if let Some(k) = event.downcast_ref::<KeyEvent>() {
+            match k.code {
+                KeyCode::Char('m') => {
+                    ctx.push_screen_deferred(Box::new(ModalScreen::new(Box::new(Holder))));
+                    return EventPropagation::Stop;
+                }
+                KeyCode::Char('q') => {
+                    ctx.quit();
+                    return EventPropagation::Stop;
+                }
+                _ => {}
+            }
+        }
+        EventPropagation::Continue
+    }
+}
+
+/// Runs the app named by `TEXTUAL_E2E`; a no-op in a normal test run.
+#[test]
+fn child() {
+    let Ok(name) = std::env::var(SCENARIO) else {
+        return;
+    };
+    let mut app = match name.as_str() {
+        "modal" => App::new(|| Box::new(Base)).with_css("Leaf { height: 1; }"),
+        other => panic!("unknown scenario {other}"),
+    };
+    app.run().expect("app failed");
+}
+
+// ---------------------------------------------------------------------------
+// The terminal side.
+// ---------------------------------------------------------------------------
+
+struct Term {
+    screen: Arc<Mutex<vt100::Parser>>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+}
+
+impl Term {
+    fn spawn(scenario: &str) -> Term {
+        let pty = native_pty_system()
+            .openpty(PtySize {
+                rows: 12,
+                cols: 40,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("openpty");
+        let mut cmd = CommandBuilder::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "child", "--nocapture", "--test-threads=1"]);
+        cmd.env(SCENARIO, scenario);
+        cmd.env(textual_rs::image::PROTOCOL_ENV, "halfblocks");
+        cmd.env("TERM", "xterm-256color");
+        let child = pty.slave.spawn_command(cmd).expect("spawn");
+        drop(pty.slave);
+        let screen = Arc::new(Mutex::new(vt100::Parser::new(12, 40, 0)));
+        let mut reader = pty.master.try_clone_reader().unwrap();
+        let sink = screen.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                sink.lock().unwrap().process(&buf[..n]);
+            }
+        });
+        let writer = pty.master.take_writer().unwrap();
+        // Keep the master open for the life of the test.
+        std::mem::forget(pty.master);
+        Term {
+            screen,
+            writer,
+            child,
+        }
+    }
+
+    fn text(&self) -> String {
+        self.screen.lock().unwrap().screen().contents()
+    }
+
+    /// Wait up to five seconds for the screen to satisfy `ok`.
+    fn wait(&self, what: &str, ok: impl Fn(&str) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if ok(&self.text()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("timed out waiting for {what}; screen:\n{}", self.text());
+    }
+
+    fn send(&mut self, bytes: &[u8]) {
+        self.writer.write_all(bytes).unwrap();
+        self.writer.flush().unwrap();
+    }
+}
+
+impl Drop for Term {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+    }
+}
+
+#[test]
+fn esc_bound_on_a_modal_widgets_parent_closes_it() {
+    let mut term = Term::spawn("modal");
+    term.wait("the base screen", |s| s.contains("BASE"));
+    term.send(b"m");
+    term.wait("the modal", |s| s.contains("MODAL"));
+    term.send(b"\x1b");
+    term.wait("the modal to close", |s| !s.contains("MODAL"));
+    term.send(b"q");
+}
