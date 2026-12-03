@@ -119,6 +119,27 @@ impl Widget for Filled {
     }
 }
 
+struct WithFooter;
+impl Widget for WithFooter {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        buf.set_string(area.x, area.y, "FOOTED", ratatui::style::Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "WithFooter"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(textual_rs::widget::footer::Footer)]
+    }
+}
+
+static SHOWN_QUIT: &[KeyBinding] = &[KeyBinding {
+    key: KeyCode::Char('q'),
+    modifiers: crossterm::event::KeyModifiers::CONTROL,
+    action: "quit",
+    description: "Quit",
+    show: true,
+}];
+
 /// Runs the app named by `TEXTUAL_E2E`; a no-op in a normal test run.
 #[test]
 fn child() {
@@ -132,6 +153,9 @@ fn child() {
         "copy" => App::new(|| Box::new(Filled))
             .with_css("Input { width: 30; }")
             .with_system_clipboard(false),
+        "footer" => App::new(|| Box::new(WithFooter))
+            .with_css("Footer { dock: bottom; height: 1; }")
+            .with_priority_bindings(SHOWN_QUIT),
         other => panic!("unknown scenario {other}"),
     };
     app.run().expect("app failed");
@@ -286,4 +310,43 @@ fn copy_writes_osc_52_to_the_terminal() {
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("no OSC 52 for \"hello\"");
+}
+
+/// A click on a Footer key presses it: the mouse report a terminal sends
+/// for a left click on "Quit" ends the app.
+#[test]
+fn clicking_the_footers_quit_key_quits() {
+    let mut term = Term::spawn("footer");
+    term.wait("the footer", |s| s.contains("Quit"));
+    let (row, col) = {
+        let parser = term.screen.lock().unwrap();
+        let screen = parser.screen();
+        let (rows, cols) = screen.size();
+        (0..rows)
+            .find_map(|r| {
+                let line: String = (0..cols)
+                    .map(|c| {
+                        screen
+                            .cell(r, c)
+                            .map_or(" ".into(), |c| c.contents().to_string())
+                    })
+                    .map(|s| if s.is_empty() { " ".to_string() } else { s })
+                    .collect();
+                line.find("Quit").map(|c| (r, c as u16))
+            })
+            .unwrap()
+    };
+    // SGR mouse report, 1-based: press then release.
+    let press = format!("\x1b[<0;{};{}M", col + 1, row + 1);
+    let release = format!("\x1b[<0;{};{}m", col + 1, row + 1);
+    term.send(press.as_bytes());
+    term.send(release.as_bytes());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = term.child.try_wait() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("still running after the click; screen:\n{}", term.text());
 }

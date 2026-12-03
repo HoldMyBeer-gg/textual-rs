@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-03
+
+### Added
+- Footer keys are clickable, as Textual's FooterKey: a click presses the key, so it runs the same binding (Tab moves focus, Ctrl+P opens the palette), and the key under the pointer takes `$block-hover-background`. A Footer beneath a modal takes no clicks
+
 ## [0.10.2] - 2026-12-03
 
 ### Changed

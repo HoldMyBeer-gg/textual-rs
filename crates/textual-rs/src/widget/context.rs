@@ -57,6 +57,12 @@ pub struct AppContext {
     pub(crate) app_bindings: &'static [crate::event::keybinding::KeyBinding],
     /// See [`App::with_priority_bindings`](crate::App::with_priority_bindings).
     pub(crate) priority_bindings: &'static [crate::event::keybinding::KeyBinding],
+    /// Footer keys on the top screen, drawn this frame: where, and the key
+    /// a click on it presses.
+    pub(crate) footer_keys:
+        std::cell::RefCell<Vec<(ratatui::layout::Rect, crossterm::event::KeyEvent)>>,
+    /// Where the mouse pointer last was, for the Footer's hover style.
+    pub(crate) pointer: std::cell::Cell<Option<(u16, u16)>>,
     /// Set by [`AppContext::quit`].
     pub(crate) quit_requested: std::cell::Cell<bool>,
     /// Widgets scheduled to receive `on_mount` on the next event loop tick.
@@ -181,6 +187,8 @@ impl AppContext {
             app_bindings: &[],
             priority_bindings: crate::app::DEFAULT_PRIORITY_BINDINGS,
             quit_requested: std::cell::Cell::new(false),
+            footer_keys: std::cell::RefCell::new(Vec::new()),
+            pointer: std::cell::Cell::new(None),
             pending_mounts: Vec::new(),
             input_buffer: String::new(),
             event_tx: None,
