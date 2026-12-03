@@ -62,7 +62,11 @@ pub fn fill_background(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) {
     );
     if let TcssColor::Rgba(r, g, b, a) = cs.background {
         if a < 255 {
-            blend_over(Color::Rgb(r, g, b), f64::from(a) / 255.0, area, buf);
+            let text = match cs.color {
+                TcssColor::Rgb(r, g, b) => Some(Color::Rgb(r, g, b)),
+                _ => None,
+            };
+            blend_over(Color::Rgb(r, g, b), f64::from(a) / 255.0, text, area, buf);
             return;
         }
     }
@@ -83,12 +87,17 @@ pub fn fill_background(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) {
 /// A translucent background over what is already drawn, as Textual's
 /// compositor does: each cell's colours move `alpha` of the way toward
 /// `color` (Textual's truncating blend), and its symbol stays. Kitty
-/// placeholder cells keep their foreground, which names the picture.
-fn blend_over(color: Color, alpha: f64, area: Rect, buf: &mut Buffer) {
+/// placeholder cells keep their foreground, which names the picture. Text
+/// in the terminal's default colour is blended from `text` (the widget's
+/// own colour) when there is one, and left alone when there isn't.
+fn blend_over(color: Color, alpha: f64, text: Option<Color>, area: Rect, buf: &mut Buffer) {
     use super::design::Color as C;
     let Color::Rgb(r, g, b) = color else {
         return;
     };
+    if alpha <= 0.0 {
+        return;
+    }
     let over = C::rgb(i64::from(r), i64::from(g), i64::from(b));
     let mix = |c: Color| match c {
         Color::Rgb(cr, cg, cb) => {
@@ -102,7 +111,11 @@ fn blend_over(color: Color, alpha: f64, area: Rect, buf: &mut Buffer) {
             if let Some(cell) = buf.cell_mut((x, y)) {
                 cell.bg = mix(cell.bg);
                 if !cell.symbol().contains('\u{10EEEE}') {
-                    cell.fg = mix(cell.fg);
+                    cell.fg = match (cell.fg, text) {
+                        (Color::Reset, Some(text)) => mix(text),
+                        (Color::Reset, None) => Color::Reset,
+                        (fg, _) => mix(fg),
+                    };
                 }
             }
         }
