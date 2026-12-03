@@ -148,6 +148,10 @@ impl TestApp {
                 let m = *m;
                 self.app.handle_mouse_event(m);
             }
+            AppEvent::Paste(text) => {
+                let text = text.clone();
+                self.app.handle_paste(text);
+            }
             AppEvent::RenderRequest | AppEvent::Resize(_, _) => {
                 // Handled by re-render below
             }

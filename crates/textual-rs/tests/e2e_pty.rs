@@ -96,6 +96,18 @@ impl Widget for Base {
     }
 }
 
+/// One Input; a pasted line must not submit it.
+struct Field;
+impl Widget for Field {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "Field"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(textual_rs::Input::new("type"))]
+    }
+}
+
 /// Runs the app named by `TEXTUAL_E2E`; a no-op in a normal test run.
 #[test]
 fn child() {
@@ -104,6 +116,7 @@ fn child() {
     };
     let mut app = match name.as_str() {
         "modal" => App::new(|| Box::new(Base)).with_css("Leaf { height: 1; }"),
+        "input" => App::new(|| Box::new(Field)).with_css("Input { width: 30; }"),
         other => panic!("unknown scenario {other}"),
     };
     app.run().expect("app failed");
@@ -195,4 +208,16 @@ fn esc_bound_on_a_modal_widgets_parent_closes_it() {
     term.send(b"\x1b");
     term.wait("the modal to close", |s| !s.contains("MODAL"));
     term.send(b"q");
+}
+
+#[test]
+fn bracketed_paste_reaches_the_input_whole_and_first_line_only() {
+    let mut term = Term::spawn("input");
+    term.wait("the input", |s| s.contains("type"));
+    // What a terminal sends for a paste of "xy\nzz" in bracketed paste mode.
+    term.send(b"\x1b[200~xy\nzz\x1b[201~");
+    term.wait("the pasted line", |s| s.contains("xy"));
+    std::thread::sleep(Duration::from_millis(200));
+    let text = term.text();
+    assert!(!text.contains("zz"), "second line typed in:\n{text}");
 }

@@ -596,6 +596,7 @@ impl App {
         // From here until the guard drops, stderr is the app's screen.
         crate::diag::set_screen_owned(true);
         self.live_terminal = true;
+        self.ctx.system_clipboard = true;
 
         // Ask about image support while nothing else is reading stdin.
         #[cfg(feature = "images")]
@@ -632,6 +633,7 @@ impl App {
                     let app_event = match event {
                         Event::Key(k) => Some(AppEvent::Key(k)),
                         Event::Mouse(m) => Some(AppEvent::Mouse(m)),
+                        Event::Paste(text) => Some(AppEvent::Paste(text)),
                         Event::Resize(c, r) => Some(AppEvent::Resize(c, r)),
                         _ => None,
                     };
@@ -695,6 +697,13 @@ impl App {
                             self.handle_key_event(k);
                             self.drain_message_queue();
                             self.drain_mouse_capture_changes();
+                            self.process_deferred_screens();
+                            self.full_render_pass(&mut terminal)?;
+                        }
+
+                        Ok(AppEvent::Paste(text)) => {
+                            self.handle_paste(text);
+                            self.drain_message_queue();
                             self.process_deferred_screens();
                             self.full_render_pass(&mut terminal)?;
                         }
@@ -871,6 +880,18 @@ impl App {
         // hyperlink queue remains readable by tests via drain_frame_hyperlinks().
         if !self.skip_hyperlink_flush {
             let _ = crate::hyperlink::flush_frame_hyperlinks_to_stdout();
+        }
+        // Copied text reaches the terminal's clipboard (OSC 52).
+        if self.live_terminal {
+            let sequences = self.ctx.take_osc52();
+            if !sequences.is_empty() {
+                use std::io::Write;
+                let mut out = std::io::stdout();
+                for s in sequences {
+                    let _ = out.write_all(s.as_bytes());
+                }
+                let _ = out.flush();
+            }
         }
 
         // Advance spinner tick for next frame (all loading overlays animate in sync)
@@ -1101,6 +1122,22 @@ impl App {
         }
 
         handled
+    }
+
+    /// Handle a terminal paste: an [`event::Paste`](crate::event::Paste) to
+    /// the focused widget (or the screen), bubbling up, as Textual does.
+    pub fn handle_paste(&mut self, text: String) {
+        if self.ctx.active_overlay.borrow().is_some() {
+            return;
+        }
+        let paste = crate::event::Paste { text };
+        let target = self
+            .ctx
+            .focused_widget
+            .or_else(|| self.ctx.screen_stack.last().copied());
+        if let Some(id) = target {
+            dispatch_message(id, &paste, &self.ctx);
+        }
     }
 
     /// Handle a mouse event: hit-test and dispatch to target widget.

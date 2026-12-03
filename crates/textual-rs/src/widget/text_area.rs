@@ -38,6 +38,62 @@ pub struct TextArea {
 }
 
 impl TextArea {
+    /// Insert pasted text at the cursor, replacing any selection; newlines
+    /// split it over lines.
+    fn paste(&self, text: &str, ctx: &AppContext) {
+        if text.is_empty() {
+            return;
+        }
+        // Delete selection first if any
+        if self.has_selection() {
+            self.delete_selection(ctx);
+        }
+        let parts: Vec<&str> = text.split('\n').collect();
+        if parts.is_empty() {
+            return;
+        }
+        let row = self.cursor_row.get();
+        let col = self.cursor_col.get();
+        if parts.len() == 1 {
+            // Single line paste -- insert inline
+            self.lines.update(|lines| {
+                if let Some(line) = lines.get_mut(row) {
+                    let byte_pos = line
+                        .char_indices()
+                        .nth(col)
+                        .map(|(i, _)| i)
+                        .unwrap_or(line.len());
+                    line.insert_str(byte_pos, parts[0]);
+                }
+            });
+            self.cursor_col.set(col + parts[0].chars().count());
+        } else {
+            // Multi-line paste
+            let mut lines = self.lines.get_untracked();
+            let byte_pos = lines[row]
+                .char_indices()
+                .nth(col)
+                .map(|(i, _)| i)
+                .unwrap_or(lines[row].len());
+            let suffix = lines[row].split_off(byte_pos);
+            // Append first part to current line
+            lines[row].push_str(parts[0]);
+            // Insert middle parts as new lines
+            for (i, part) in parts[1..parts.len() - 1].iter().enumerate() {
+                lines.insert(row + 1 + i, part.to_string());
+            }
+            // Last part + suffix
+            let last_idx = row + parts.len() - 1;
+            let mut last_line = parts[parts.len() - 1].to_string();
+            last_line.push_str(&suffix);
+            lines.insert(last_idx, last_line);
+            self.cursor_row.set(last_idx);
+            self.cursor_col.set(parts[parts.len() - 1].chars().count());
+            self.lines.set(lines);
+        }
+        self.post_changed(ctx);
+    }
+
     /// Create a new TextArea with a single empty line.
     pub fn new() -> Self {
         Self {
@@ -489,6 +545,10 @@ impl Widget for TextArea {
     }
 
     fn on_event(&self, event: &dyn std::any::Any, ctx: &AppContext) -> EventPropagation {
+        if let Some(paste) = event.downcast_ref::<crate::event::Paste>() {
+            self.paste(&paste.text, ctx);
+            return EventPropagation::Stop;
+        }
         if let Some(key_event) = event.downcast_ref::<KeyEvent>() {
             // Handle character insertion -- only for plain chars (no Control/Alt, but allow Shift)
             let relevant_modifiers = key_event.modifiers & !KeyModifiers::SHIFT;
@@ -775,91 +835,24 @@ impl Widget for TextArea {
             // Clipboard actions
             "copy" => {
                 if let Some(text) = self.selected_text() {
-                    let _ = (|| -> anyhow::Result<()> {
-                        let mut clipboard = arboard::Clipboard::new()?;
-                        clipboard.set_text(text)?;
-                        Ok(())
-                    })();
+                    ctx.copy_to_clipboard(&text);
                 } else {
                     // Fallback: copy current line if no selection
                     let lines = self.lines.get_untracked();
                     let row = self.cursor_row.get();
                     if let Some(line) = lines.get(row) {
                         let text = line.clone();
-                        let _ = (|| -> anyhow::Result<()> {
-                            let mut clipboard = arboard::Clipboard::new()?;
-                            clipboard.set_text(text)?;
-                            Ok(())
-                        })();
+                        ctx.copy_to_clipboard(&text);
                     }
                 }
             }
             "cut" => {
                 if let Some(text) = self.selected_text() {
-                    let _ = (|| -> anyhow::Result<()> {
-                        let mut clipboard = arboard::Clipboard::new()?;
-                        clipboard.set_text(text)?;
-                        Ok(())
-                    })();
+                    ctx.copy_to_clipboard(&text);
                     self.delete_selection(ctx);
                 }
             }
-            "paste" => {
-                let result = (|| -> anyhow::Result<String> {
-                    let mut clipboard = arboard::Clipboard::new()?;
-                    Ok(clipboard.get_text()?)
-                })();
-                if let Ok(text) = result {
-                    // Delete selection first if any
-                    if self.has_selection() {
-                        self.delete_selection(ctx);
-                    }
-                    let parts: Vec<&str> = text.split('\n').collect();
-                    if parts.is_empty() {
-                        return;
-                    }
-                    let row = self.cursor_row.get();
-                    let col = self.cursor_col.get();
-                    if parts.len() == 1 {
-                        // Single line paste -- insert inline
-                        self.lines.update(|lines| {
-                            if let Some(line) = lines.get_mut(row) {
-                                let byte_pos = line
-                                    .char_indices()
-                                    .nth(col)
-                                    .map(|(i, _)| i)
-                                    .unwrap_or(line.len());
-                                line.insert_str(byte_pos, parts[0]);
-                            }
-                        });
-                        self.cursor_col.set(col + parts[0].chars().count());
-                    } else {
-                        // Multi-line paste
-                        let mut lines = self.lines.get_untracked();
-                        let byte_pos = lines[row]
-                            .char_indices()
-                            .nth(col)
-                            .map(|(i, _)| i)
-                            .unwrap_or(lines[row].len());
-                        let suffix = lines[row].split_off(byte_pos);
-                        // Append first part to current line
-                        lines[row].push_str(parts[0]);
-                        // Insert middle parts as new lines
-                        for (i, part) in parts[1..parts.len() - 1].iter().enumerate() {
-                            lines.insert(row + 1 + i, part.to_string());
-                        }
-                        // Last part + suffix
-                        let last_idx = row + parts.len() - 1;
-                        let mut last_line = parts[parts.len() - 1].to_string();
-                        last_line.push_str(&suffix);
-                        lines.insert(last_idx, last_line);
-                        self.cursor_row.set(last_idx);
-                        self.cursor_col.set(parts[parts.len() - 1].chars().count());
-                        self.lines.set(lines);
-                    }
-                    self.post_changed(ctx);
-                }
-            }
+            "paste" => self.paste(&ctx.paste_text(), ctx),
             _ => {}
         }
     }

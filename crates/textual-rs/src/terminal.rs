@@ -1,7 +1,10 @@
-//! Terminal setup and teardown: raw mode, alternate screen, and mouse capture.
+//! Terminal setup and teardown: raw mode, alternate screen, mouse capture
+//! and bracketed paste.
 
 use crossterm::cursor::{Hide, Show};
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
@@ -19,6 +22,7 @@ pub fn init_panic_hook() {
             io::stdout(),
             LeaveAlternateScreen,
             DisableMouseCapture,
+            DisableBracketedPaste,
             Show
         );
         original_hook(panic_info);
@@ -32,7 +36,13 @@ impl TerminalGuard {
     /// Enter raw mode, alternate screen, and mouse capture. Returns error if terminal setup fails.
     pub fn new() -> io::Result<Self> {
         enable_raw_mode()?;
-        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture, Hide)?;
+        execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableBracketedPaste,
+            Hide
+        )?;
         Ok(TerminalGuard)
     }
 }
@@ -44,6 +54,7 @@ impl Drop for TerminalGuard {
             io::stdout(),
             LeaveAlternateScreen,
             DisableMouseCapture,
+            DisableBracketedPaste,
             Show
         );
     }
