@@ -144,6 +144,12 @@ impl Widget for RadioButton {
         }
     }
 
+    fn label_area(&self, area: Rect) -> Option<Rect> {
+        // The label starts after the indicator and its space.
+        let width = (self.label.chars().count() as u16).min(area.width.saturating_sub(2));
+        Some(Rect::new(area.x + 2, area.y, width, 1.min(area.height)))
+    }
+
     fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
         use ratatui::style::Color;
 

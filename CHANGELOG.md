@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-03
+
+### Fixed
+- A focused Checkbox, RadioButton, Switch, Select or Tabs now shows its focus. The fallback accent bar was drawn before the widget, which then drew over it, and Tabs had no height in a column
+
+### Changed
+- The default focus look (for widgets no `:focus` rule styles) follows the theme: a bordered widget's border takes `$border` (no more accent green or switch to heavy), a borderless widget with room gets an inner round border in `$border`, and a one-row widget gets its label on `$block-cursor-background`, as Textual's ToggleButton does
+- `Tabs { height: 1; }` is a built-in default
+
+### Added
+- `Widget::label_area`: where a one-row widget's label is, for the focus highlight. Checkbox, RadioButton and Tabs (the active tab) use it
+
 ## [0.9.6] - 2026-12-03
 
 ### Fixed

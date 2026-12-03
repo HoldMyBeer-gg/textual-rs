@@ -66,7 +66,11 @@ Input { border: inner #5c6686; }
 Input:focus { border: inner #8fa0d8; }   /* drawn exactly like this */
 ```
 
-Descendant forms count too (`Screen Input:focus`). Any `:focus` rule that applies to a widget, the built-in ones included (Input, Button), means its focus looks exactly as the stylesheets say, as in Textual: so `Input { border: inner #5c6686; }` alone keeps that border when focused, since an app rule beats the built-in `Input:focus`. Only a widget no `:focus` rule applies to gets the fallback: a heavy border in the built-in accent green, or, without a border, a thin accent bar on its left edge.
+Descendant forms count too (`Screen Input:focus`). Any `:focus` rule that applies to a widget, the built-in ones included (Input, Button), means its focus looks exactly as the stylesheets say, as in Textual: so `Input { border: inner #5c6686; }` alone keeps that border when focused, since an app rule beats the built-in `Input:focus`. A widget no `:focus` rule applies to gets the default focus look, in theme colours:
+
+- with a border, the border keeps its style and takes `$border`;
+- without a border but with room for one (at least 3x3), an inner `round` border in `$border`, with the content inside it;
+- one or two rows, its label on `$block-cursor-background` in `$block-cursor-foreground` and `$block-cursor-text-style`, as Textual's ToggleButton label. Checkbox and RadioButton highlight the label only, Tabs the active tab; any other widget, everything it drew. A widget names its label with `Widget::label_area`.
 
 ---
 
@@ -592,6 +596,7 @@ ScrollView { overflow: auto; }
 Select { border: mcgugan-box; height: 3; }
 Sparkline { height: 1; }
 Switch { height: 1; }
+Tabs { height: 1; }
 TabbedContent { min-height: 3; layout-direction: vertical; }
 TabBar { height: 1; }
 TextArea { border: mcgugan-box; min-height: 5; }

@@ -19,6 +19,23 @@ use textual_rs::{
 // ============================================================================
 
 /// Extract a single row from the buffer as a String.
+/// The cell where `text` starts on screen, counted in cells.
+fn find_cell(buf: &Buffer, text: &str) -> (u16, u16) {
+    let want: Vec<String> = text.chars().map(|c| c.to_string()).collect();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            if want
+                .iter()
+                .enumerate()
+                .all(|(i, w)| buf.cell((x + i as u16, y)).is_some_and(|c| c.symbol() == w))
+            {
+                return (x, y);
+            }
+        }
+    }
+    panic!("{text:?} not on screen");
+}
+
 fn row_text(buf: &Buffer, y: u16) -> String {
     (0..buf.area.width)
         .map(|x| buf[(x, y)].symbol().to_string())
@@ -539,7 +556,9 @@ fn data_table_has_bold_headers_and_zebra_rows() {
     let buf = app.buffer();
 
     // Header row should contain "Name" and "Age"
-    let header = row_text(buf, 0);
+    // Found by content: a focused, borderless table gets an inner focus border.
+    let (name_col, header_y) = find_cell(buf, "Name");
+    let header = row_text(buf, header_y);
     assert!(
         header.contains("Name"),
         "Header should contain 'Name', got: {:?}",
@@ -552,14 +571,13 @@ fn data_table_has_bold_headers_and_zebra_rows() {
     );
 
     // Header cells should be BOLD
-    let name_col = header.find("Name").unwrap() as u16;
     assert!(
-        cell_has_modifier(buf, name_col, 0, Modifier::BOLD),
+        cell_has_modifier(buf, name_col, header_y, Modifier::BOLD),
         "Header 'Name' should be bold"
     );
 
     // Separator row should contain ━
-    let sep = row_text(buf, 1);
+    let sep = row_text(buf, header_y + 1);
     assert!(
         sep.contains('━'),
         "Separator row should contain ━, got: {:?}",
@@ -568,9 +586,9 @@ fn data_table_has_bold_headers_and_zebra_rows() {
 
     // Zebra striping: odd data rows (row index 1 = Bob, row index 3 = Dave) should have
     // a different background than even data rows (row index 0 = Alice, row index 2 = Carol).
-    // Data rows start at buffer row 2.
-    let even_bg = buf[(0, 2)].bg; // Alice row (data index 0)
-    let odd_bg = buf[(0, 3)].bg; // Bob row (data index 1)
+    // Data rows start two rows below the header.
+    let even_bg = buf[(name_col, header_y + 2)].bg; // Alice row (data index 0)
+    let odd_bg = buf[(name_col, header_y + 3)].bg; // Bob row (data index 1)
     assert_ne!(
         even_bg, odd_bg,
         "Zebra striping: even row bg ({:?}) should differ from odd row bg ({:?})",
@@ -604,16 +622,11 @@ fn list_view_selected_item_is_highlighted() {
     let buf = app.buffer();
 
     // The first item (index 0) is selected by default
-    let first_row = row_text(buf, 0);
-    assert!(
-        first_row.contains("First"),
-        "First item should be visible, got: {:?}",
-        first_row.trim_end()
-    );
+    // Found by content: a focused, borderless list gets an inner focus border.
+    let (first_col, first_y) = find_cell(buf, "First");
 
     // Selected item should have accent color Rgb(0, 255, 163) and BOLD
-    let first_col = first_row.find("First").unwrap() as u16;
-    let cell = &buf[(first_col, 0)];
+    let cell = &buf[(first_col, first_y)];
     assert_eq!(
         cell.fg,
         Color::Rgb(0, 255, 163),
@@ -626,9 +639,8 @@ fn list_view_selected_item_is_highlighted() {
     );
 
     // Non-selected items should NOT be bold
-    let second_row = row_text(buf, 1);
-    let second_col = second_row.find("Second").unwrap() as u16;
-    let cell2 = &buf[(second_col, 1)];
+    let (second_col, second_y) = find_cell(buf, "Second");
+    let cell2 = &buf[(second_col, second_y)];
     assert!(
         !cell2.modifier.contains(Modifier::BOLD),
         "Non-selected list item should not be bold"
