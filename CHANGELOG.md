@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-02
+
+Input selects its value on focus and draws selections in Textual's colour.
+
+### Added
+- `Input::with_value`: start the field with a value, the cursor at its end (Textual's `Input(value=...)`)
+
+### Changed
+- Input selects its whole value when it gains focus, as Textual's `select_on_focus` does; typing replaces it
+- Selected text is drawn on `$input-selection-background` (`$primary-lighten-1` at 40% over the field: `#2D4E74` in textual-dark) instead of reversed, and only while the Input has focus. The cursor is drawn over the selection. Checked against Textual 8
+
 ## [0.9.1] - 2026-12-02
 
 Input's placeholder and cursor take Textual's colours.

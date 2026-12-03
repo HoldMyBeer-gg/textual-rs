@@ -256,3 +256,54 @@ async fn cursor_is_input_cursor_colours() {
     );
     assert!(!reversed(buf, 5, 1));
 }
+
+struct TwoFilledInputs;
+impl Widget for TwoFilledInputs {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "TwoFilledInputs"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![
+            Box::new(Input::new("").with_value("hello")),
+            Box::new(Input::new("").with_value("world")),
+        ]
+    }
+}
+
+/// Textual selects an Input's value when it gains focus (select_on_focus)
+/// and draws the selection as `&>.input--selection { background:
+/// $input-selection-background; }`: $primary-lighten-1 at 40% over the
+/// field. Cells from Python Textual 8 rendering `TwoFilledInputs` at 20x6.
+#[tokio::test]
+async fn focus_selects_the_value_in_selection_colour() {
+    let mut app = TestApp::new_styled(20, 6, "", || Box::new(TwoFilledInputs));
+    let buf = app.buffer();
+    for x in 3..8 {
+        assert_eq!(
+            (cell(buf, x, 1).1, cell(buf, x, 1).2),
+            (rgb(0xE0E0E0), rgb(0x2D4E74)),
+            "selected at {x}"
+        );
+        // The blurred field shows no selection.
+        assert_eq!(cell(buf, x, 4).2, rgb(0x1E1E1E), "blurred at {x}");
+    }
+    // The cursor sits after the selection, in the cursor colours.
+    assert_eq!(
+        (cell(buf, 8, 1).1, cell(buf, 8, 1).2),
+        (rgb(0x121212), rgb(0xE0E0E0))
+    );
+    assert_eq!(cell(buf, 9, 1).2, rgb(0x272727), "past the cursor");
+
+    // Tab: the second field is selected, the first no longer shows it.
+    app.pilot().press(crossterm::event::KeyCode::Tab).await;
+    let buf = app.buffer();
+    assert_eq!(cell(buf, 3, 1).2, rgb(0x1E1E1E));
+    assert_eq!(cell(buf, 3, 4).2, rgb(0x2D4E74));
+
+    // Typing replaces the selected value.
+    app.pilot().type_text("x").await;
+    let buf = app.buffer();
+    assert_eq!(cell(buf, 3, 4).0, "x");
+    assert_eq!(cell(buf, 4, 4).0, " ");
+}
