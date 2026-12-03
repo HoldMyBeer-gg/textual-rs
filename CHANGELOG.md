@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-03
+
+### Fixed
+- A hovered Footer key no longer looks disabled: its badge keeps its colour, lightened, and the description's text turns bright on `$block-hover-background` (the badge went grey before)
+
 ## [0.10.3] - 2026-12-03
 
 ### Added
