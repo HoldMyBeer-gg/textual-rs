@@ -144,6 +144,15 @@ pub trait Widget: 'static {
         None
     }
 
+    /// Where this widget's label sits within `area` (its content area), for
+    /// the default focus look of a one-row widget: the label goes on
+    /// `$block-cursor-background`, as Textual's ToggleButton label does.
+    /// `None`, the default, highlights everything the widget drew.
+    fn label_area(&self, area: Rect) -> Option<Rect> {
+        let _ = area;
+        None
+    }
+
     /// CSS class names applied to this widget instance (e.g., `&["primary", "active"]`).
     ///
     /// Used for class selector rules: `.primary { background: green; }`.

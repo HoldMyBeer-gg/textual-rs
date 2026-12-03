@@ -299,7 +299,8 @@ fn hover_sets_pseudo_class_on_hovered_widget() {
 // ---------------------------------------------------------------------------
 #[test]
 fn focused_widget_shows_accent_border() {
-    // A widget with a border and no `:focus` rule gets the fallback accent.
+    // A widget with a border and no `:focus` rule gets the default focus
+    // look: its border in $border (textual-dark #0178D4).
     // (Built-in widgets with Textual's `:focus` rules, such as Button, look
     // as those rules say instead.)
     let mut test_app = TestApp::new_styled(30, 5, "Plain { border: round; height: 3; }", || {
@@ -317,10 +318,8 @@ fn focused_widget_shows_accent_border() {
         "Should have focus after Tab"
     );
 
-    // The focused button should have accent green (0, 255, 163) border.
-    // Check the buffer for cells with the accent green foreground color.
     let buf = test_app.buffer();
-    let accent_green = ratatui::style::Color::Rgb(0, 255, 163);
+    let accent_green = ratatui::style::Color::Rgb(0x01, 0x78, 0xD4);
     let mut found_accent = false;
     for y in 0..buf.area.height {
         for x in 0..buf.area.width {
@@ -336,7 +335,7 @@ fn focused_widget_shows_accent_border() {
     }
     assert!(
         found_accent,
-        "Focused widget should render border with accent green (0, 255, 163)"
+        "Focused widget should render its border in $border"
     );
 }
 

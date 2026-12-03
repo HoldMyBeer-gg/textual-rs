@@ -1,14 +1,15 @@
 ---
 source: crates/textual-rs/tests/widget_tests.rs
+assertion_line: 1906
 expression: "format!(\"{}\", test_app.backend())"
 ---
 "├── ▶ Branch ABranch A                  "
 "├── ▶ Branch BBranch B                  "
 "└── Leaf CLeaf C                        "
-"▎                                       "
-"▎                                       "
-"▎                                       "
-"▎                                       "
-"▎                                       "
-"▎                                       "
-"▎                                       "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "
+"                                        "

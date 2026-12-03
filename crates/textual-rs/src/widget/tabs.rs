@@ -93,6 +93,10 @@ impl Widget for Tabs {
         "Tabs"
     }
 
+    fn label_area(&self, area: Rect) -> Option<Rect> {
+        active_tab_area(&self.tab_labels, self.active.get_untracked(), area)
+    }
+
     fn can_focus(&self) -> bool {
         true
     }
@@ -214,6 +218,24 @@ impl Widget for Tabs {
     }
 }
 
+/// The cells of the active tab, padding included, in a bar laid out as
+/// ` a | b | c `: Textual's focused Tabs puts the block cursor there.
+fn active_tab_area(labels: &[String], active: usize, area: Rect) -> Option<Rect> {
+    let mut x = area.x;
+    for (i, label) in labels.iter().enumerate() {
+        if i > 0 {
+            x += 3;
+        }
+        let width = label.chars().count() as u16 + 2;
+        if i == active {
+            let right = (x + width).min(area.right());
+            return (x < right).then(|| Rect::new(x, area.y, right - x, 1.min(area.height)));
+        }
+        x += width;
+    }
+    None
+}
+
 /// Tab bar widget — child of TabbedContent. Focusable with Left/Right to switch tabs.
 /// Shares `active` index with TabbedContent via Rc<Cell<usize>>.
 struct TabBar {
@@ -259,6 +281,10 @@ impl Widget for TabBar {
     fn widget_type_name(&self) -> &'static str {
         "TabBar"
     }
+    fn label_area(&self, area: Rect) -> Option<Rect> {
+        active_tab_area(&self.labels, self.active.get(), area)
+    }
+
     fn can_focus(&self) -> bool {
         true
     }

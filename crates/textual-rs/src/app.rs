@@ -50,6 +50,7 @@ ScrollView { overflow: auto; }
 Select { border: mcgugan-box; height: 3; }
 Sparkline { height: 1; }
 Switch { height: 1; }
+Tabs { height: 1; }
 TabbedContent { min-height: 3; layout-direction: vertical; }
 TabBar { height: 1; }
 TextArea { border: mcgugan-box; min-height: 5; }
@@ -1461,6 +1462,68 @@ fn inset(
     }
 }
 
+/// `$border`, for the default focus look.
+fn focus_border_colour(ctx: &AppContext) -> crate::css::types::TcssColor {
+    use crate::css::types::TcssColor;
+    match ctx.theme_color_over("border", None) {
+        Some(ratatui::style::Color::Rgb(r, g, b)) => TcssColor::Rgb(r, g, b),
+        _ => TcssColor::Rgb(0x01, 0x78, 0xD4),
+    }
+}
+
+/// The columns a widget drew text in: from its first non-blank cell to its
+/// last, over its rows.
+fn drawn_span(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> ratatui::layout::Rect {
+    let blank = |x: u16, y: u16| {
+        buf.cell((x, y))
+            .is_none_or(|c| c.symbol().trim().is_empty())
+    };
+    let (mut first, mut last) = (u16::MAX, 0);
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if !blank(x, y) {
+                first = first.min(x);
+                last = last.max(x);
+            }
+        }
+    }
+    if first > last {
+        return area;
+    }
+    ratatui::layout::Rect::new(first, area.y, last - first + 1, area.height)
+}
+
+/// Textual's `$block-cursor` look: its background behind `area`, its text
+/// colour (blended over that background) and text style on top.
+fn highlight_label(
+    ctx: &AppContext,
+    area: ratatui::layout::Rect,
+    buf: &mut ratatui::buffer::Buffer,
+) {
+    let Some(bg) = ctx.theme_color_over("block-cursor-background", None) else {
+        return;
+    };
+    let fg = ctx.theme_color_over("block-cursor-foreground", Some(bg));
+    let style = ctx
+        .theme
+        .variable("block-cursor-text-style")
+        .and_then(|s| crate::css::types::TextStyle::parse(&s));
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_bg(bg);
+                if let Some(fg) = fg {
+                    cell.set_fg(fg);
+                }
+                if let Some(ts) = style {
+                    cell.modifier.insert(ts.on);
+                    cell.modifier.remove(ts.off);
+                }
+            }
+        }
+    }
+}
+
 /// Walk the active screen subtree in DFS order and call each widget's render().
 fn render_widget_tree(
     screen_id: WidgetId,
@@ -1490,7 +1553,10 @@ fn render_widget_tree(
 
                 // Paint background + borders from computed CSS, get inner content area
                 let content_area = if let Some(cs) = ctx.computed_styles.get(id) {
-                    let is_focused = ctx.focused_widget == Some(id);
+                    // A screen root (a widget run as the whole app) gets no
+                    // focus look: it is the whole terminal.
+                    let is_focused =
+                        ctx.focused_widget == Some(id) && !ctx.screen_stack.contains(&id);
                     let is_hovered = ctx.hovered_widget == Some(id);
 
                     // Check widget-driven border color override (e.g. Input invalid → red)
@@ -1511,29 +1577,17 @@ fn render_widget_tree(
                         // A :focus rule set this border: draw it as styled.
                         paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode)
                     } else if is_focused && cs.has_border() {
-                        // Focused widget WITH border — upgrade border color to accent
+                        // Default focus look, bordered: the border takes $border.
                         let mut focused_cs = cs.clone();
-                        focused_cs.set_border_color(TcssColor::Rgb(0, 255, 163)); // accent green
-                                                                                  // Keep tall/mcgugan borders as-is; upgrade others to heavy
-                        if cs.border != TcssBorder::Tall && cs.border != TcssBorder::McguganBox {
-                            focused_cs.border = TcssBorder::Heavy;
-                        }
+                        focused_cs.set_border_color(focus_border_colour(ctx));
                         paint_chrome_with_caps(&focused_cs, rect, frame.buffer_mut(), has_unicode)
-                    } else if is_focused && !cs.has_border() {
-                        // Focused widget WITHOUT border — subtle left-edge accent bar.
-                        // Don't tint the entire foreground (jarring on large content areas like Log).
-                        let content =
-                            paint_chrome_with_caps(cs, rect, frame.buffer_mut(), has_unicode);
-                        if rect.height > 0 && has_unicode {
-                            let fg = ratatui::style::Color::Rgb(0, 255, 163);
-                            for y in rect.y..rect.y + rect.height {
-                                if let Some(cell) = frame.buffer_mut().cell_mut((rect.x, y)) {
-                                    cell.set_symbol("\u{258E}"); // ▎ left quarter block
-                                    cell.set_fg(fg);
-                                }
-                            }
-                        }
-                        content
+                    } else if is_focused && rect.height >= 3 && rect.width >= 3 {
+                        // Default focus look, no border but room: an inner
+                        // border in $border, the content inside it.
+                        let mut focused_cs = cs.clone();
+                        focused_cs.border = TcssBorder::Rounded;
+                        focused_cs.set_border_color(focus_border_colour(ctx));
+                        paint_chrome_with_caps(&focused_cs, rect, frame.buffer_mut(), has_unicode)
                     } else if is_hovered && cs.has_border() {
                         // Hovered widget — lighten the border color for subtle feedback
                         let mut hover_cs = cs.clone();
@@ -1552,6 +1606,21 @@ fn render_widget_tree(
                 };
                 if let Some(widget) = ctx.arena.get(id) {
                     widget.render(ctx, content_area, frame.buffer_mut());
+                    // Default focus look, one row: the label on the block cursor.
+                    let default_focus = ctx.focused_widget == Some(id)
+                        && !ctx.screen_stack.contains(&id)
+                        && !ctx.focus_border_styled.get(id).copied().unwrap_or(false)
+                        && ctx
+                            .computed_styles
+                            .get(id)
+                            .is_some_and(|cs| !cs.has_border())
+                        && rect.height < 3;
+                    if default_focus {
+                        let label = widget
+                            .label_area(content_area)
+                            .unwrap_or_else(|| drawn_span(frame.buffer_mut(), content_area));
+                        highlight_label(ctx, label, frame.buffer_mut());
+                    }
                 }
                 // Draw loading overlay if this widget is in loading state
                 if ctx.loading_widgets.borrow().contains_key(id) {
