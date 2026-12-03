@@ -50,9 +50,11 @@ impl Widget for Footer {
         // Same order as key dispatch: the focused widget's bindings, then the
         // active screen's. A screen binding on a key the focused widget already
         // binds never fires, so it isn't shown.
+        // The keys are those of the screen this Footer sits on: beneath a
+        // modal, that screen and the focus it saved, not the modal's.
+        let (screen_id, focused_id) = own_screen(ctx);
         let mut bindings: Vec<(String, String)> = Vec::new();
-        let focused = ctx
-            .focused_widget
+        let focused = focused_id
             .and_then(|id| ctx.arena.get(id))
             .map(|w| w.key_bindings())
             .unwrap_or(&[]);
@@ -62,10 +64,8 @@ impl Widget for Footer {
                 kb.description.to_string(),
             ));
         }
-        let screen = ctx
-            .screen_stack
-            .last()
-            .and_then(|&id| ctx.arena.get(id))
+        let screen = screen_id
+            .and_then(|id| ctx.arena.get(id))
             .map(|w| w.key_bindings())
             .unwrap_or(&[]);
         for kb in screen.iter().filter(|kb| kb.show) {
@@ -157,6 +157,22 @@ fn format_key_code(key: &crossterm::event::KeyCode) -> String {
         KeyCode::PageDown => "PgDn".to_string(),
         KeyCode::F(n) => format!("F{}", n),
         _ => format!("{:?}", key),
+    }
+}
+
+/// The screen being drawn and that screen's focused widget: the live focus
+/// on the top screen, the saved one on a screen beneath.
+fn own_screen(ctx: &AppContext) -> (Option<super::WidgetId>, Option<super::WidgetId>) {
+    let top = (ctx.screen_stack.last().copied(), ctx.focused_widget);
+    let Some(screen) = ctx.rendering_screen.get() else {
+        return top;
+    };
+    match ctx.screen_stack.iter().position(|&s| s == screen) {
+        Some(i) if i + 1 < ctx.screen_stack.len() => (
+            Some(screen),
+            ctx.focus_history.get(i + 1).copied().flatten(),
+        ),
+        _ => top,
     }
 }
 

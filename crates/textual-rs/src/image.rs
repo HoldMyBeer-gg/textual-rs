@@ -1244,11 +1244,17 @@ mod widget {
                 *self.covered_state.borrow_mut() = None;
                 self.state_area.set(None);
             }
-            // Sixel and iTerm2 mark covered cells Skip, so text on top never
-            // shows; Kitty placeholders blank the rest of a row once text
-            // breaks them. Either way, half blocks while something is on top.
-            let pixel_protocol = ctx.image_protocol() != crate::image::ImageProtocol::Halfblocks;
-            if pixel_protocol && something_on_top(self.own_id.get(), ctx) {
+            // Sixel and iTerm2 mark covered cells Skip, so a picture would
+            // paint over a toast, menu or modal: half blocks while something
+            // is on top. Kitty placeholders are text cells, so whatever is
+            // drawn on top simply replaces them, and the runs it breaks are
+            // mended after the frame (`mend_kitty`): Kitty keeps its pixels.
+            let protocol = ctx.image_protocol();
+            let skip_cells = !matches!(
+                protocol,
+                crate::image::ImageProtocol::Halfblocks | crate::image::ImageProtocol::Kitty
+            );
+            if skip_cells && something_on_top(self.own_id.get(), ctx) {
                 let mut covered = self.covered_state.borrow_mut();
                 let proto = covered.get_or_insert_with(|| {
                     // Use the real cell size so the half-block picture has the

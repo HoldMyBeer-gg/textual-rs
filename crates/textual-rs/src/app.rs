@@ -1108,8 +1108,10 @@ impl App {
         ctx_ref.frame_images.borrow_mut().clear();
         let drawn = terminal.draw(|frame| {
             for &sid in &screens_to_render {
+                ctx_ref.rendering_screen.set(Some(sid));
                 render_widget_tree(sid, ctx_ref, bridge_ref, frame);
             }
+            ctx_ref.rendering_screen.set(None);
             mend_frame_images(ctx_ref, frame);
         });
         if self.live_terminal {
@@ -1305,30 +1307,23 @@ impl App {
             return true;
         }
 
-        // 1. Check focused widget's key bindings
+        // 1. Key bindings along the focus chain: the focused widget, then
+        //    each ancestor up to the screen root, nearest first (Textual).
+        //    With nothing focused, the screen's own bindings.
         let mut handled = false;
-        if let Some(focused_id) = self.ctx.focused_widget {
-            if let Some(widget) = self.ctx.arena.get(focused_id) {
-                for binding in widget.key_bindings() {
-                    if binding.matches(k.code, k.modifiers) {
-                        widget.on_action(binding.action, &self.ctx);
-                        handled = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        // 1b. Check active screen's key bindings (screens can't be focused directly,
-        //     so their bindings are never reached via step 1 — check them explicitly).
-        if !handled {
-            if let Some(&screen_id) = self.ctx.screen_stack.last() {
-                if let Some(screen) = self.ctx.arena.get(screen_id) {
-                    for binding in screen.key_bindings() {
+        let start = self
+            .ctx
+            .focused_widget
+            .or_else(|| self.ctx.screen_stack.last().copied());
+        if let Some(start) = start {
+            let chain = crate::event::dispatch::collect_parent_chain(start, &self.ctx);
+            'chain: for id in chain {
+                if let Some(widget) = self.ctx.arena.get(id) {
+                    for binding in widget.key_bindings() {
                         if binding.matches(k.code, k.modifiers) {
-                            screen.on_action(binding.action, &self.ctx);
+                            widget.on_action(binding.action, &self.ctx);
                             handled = true;
-                            break;
+                            break 'chain;
                         }
                     }
                 }

@@ -237,7 +237,7 @@ fn command_palette_over_sixel_picture_is_visible() {
 }
 
 #[test]
-fn toast_over_kitty_picture_leaves_no_broken_placeholder_rows() {
+fn toast_over_kitty_picture_keeps_pixels_and_mends_its_rows() {
     let _env = env_lock();
     let mut app = full_screen(ImageProtocol::Kitty);
     // Before: real Kitty placeholders (U+10EEEE).
@@ -257,9 +257,22 @@ fn toast_over_kitty_picture_leaves_no_broken_placeholder_rows() {
     app.process_event(textual_rs::event::AppEvent::RenderRequest);
     let text = format!("{}", app.backend());
     assert!(text.contains("Rain at 3pm"), "toast hidden:\n{text}");
-    // Text breaks a placeholder run and Kitty blanks the rest of the row, so
-    // while the toast is up the picture is half blocks, no placeholders.
-    assert_eq!(placeholders(&app), 0, "placeholders left under the toast");
+    // The picture keeps its pixels around the toast.
+    assert!(placeholders(&app) > 0, "picture lost its pixels");
+    // Text breaks a placeholder run, and Kitty blanks the rest of the row
+    // unless the run restarts: every placeholder after a non-placeholder cell
+    // carries its full row, column and id marks.
+    let buf = app.buffer();
+    for y in 0..12 {
+        for x in 1..40 {
+            let before = buf.cell((x - 1, y)).unwrap().symbol();
+            let here = buf.cell((x, y)).unwrap().symbol();
+            if here.contains('\u{10EEEE}') && !before.contains('\u{10EEEE}') {
+                let marks = here.chars().skip_while(|&c| c != '\u{10EEEE}').count();
+                assert_eq!(marks, 4, "broken run at ({x},{y})");
+            }
+        }
+    }
 }
 
 #[test]
@@ -463,4 +476,51 @@ fn text_over_a_sixel_picture_on_a_painted_screen_gets_the_picture_colour() {
     };
     // 200, give or take the one-level nudge that resends text.
     assert!(r >= 199 && g >= 199 && b >= 199, "bg {:?}", cell.bg);
+}
+
+struct Places;
+impl Widget for Places {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        buf.set_string(area.x, area.y, "Places", ratatui::style::Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Places"
+    }
+}
+
+/// A Kitty picture keeps its pixels under a modal popup: placeholders are
+/// text cells, the popup's cells replace them, and the runs the popup
+/// breaks are mended. (Half blocks are only needed where the picture sits
+/// on top of text: Sixel and iTerm2.)
+#[test]
+fn kitty_picture_keeps_its_pixels_under_a_modal() {
+    let _env = env_lock();
+    std::env::remove_var(textual_rs::image::PROTOCOL_ENV);
+    let mut app = TestApp::from_app(
+        40,
+        12,
+        App::new(|| Box::new(FullScreenPic))
+            .with_css(
+                "FullScreenPic { layout-direction: vertical; } Image { width: 40; height: 12; } \
+                 Places { width: 10; height: 3; }",
+            )
+            .with_image_protocol(ImageProtocol::Kitty),
+    );
+    app.ctx()
+        .push_screen_deferred(Box::new(textual_rs::widget::screen::ModalScreen::new(
+            Box::new(Places),
+        )));
+    app.process_event(textual_rs::event::AppEvent::RenderRequest);
+    assert_eq!(app.ctx().screen_stack.len(), 2, "modal not pushed");
+    let text = format!("{}", app.backend());
+    assert!(text.contains("Places"), "popup hidden:\n{text}");
+    let buf = app.buffer();
+    let placeholders = (0..12)
+        .flat_map(|y| (0..40).map(move |x| (x, y)))
+        .filter(|&p| buf.cell(p).unwrap().symbol().contains('\u{10EEEE}'))
+        .count();
+    assert!(
+        placeholders > 400,
+        "picture turned to half blocks under the modal ({placeholders} placeholders)"
+    );
 }
