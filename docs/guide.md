@@ -424,7 +424,7 @@ fn on_action(&self, action: &str, ctx: &AppContext) {
 }
 ```
 
-Bindings with `show: true` appear in the `Footer` widget and the command palette. The Footer lists the focused widget's bindings, then the active screen's; a screen binding on a key the focused widget also binds is hidden, because the focused widget gets that key first. Built-in widgets' bindings (Checkbox's space, DataTable's arrows and so on) are `show: false`, as in Python Textual, so neither lists them.
+A key is checked against the focused widget's bindings first, then each of its ancestors' up to the screen, nearest first, as in Python Textual: a dialog can bind Esc on itself while a list inside it has focus. Bindings with `show: true` appear in the `Footer` widget and the command palette. The Footer lists the focused widget's bindings, then its screen's (a Footer beneath a modal keeps its own screen's keys); a screen binding on a key the focused widget also binds is hidden, because the focused widget gets that key first. Built-in widgets' bindings (Checkbox's space, DataTable's arrows and so on) are `show: false`, as in Python Textual, so neither lists them.
 
 ### Event Bubbling
 
@@ -936,7 +936,7 @@ With half blocks the text sits on the picture's colours. With a pixel protocol a
 
 ### Overlays
 
-Pixel pictures don't mix with text drawn on top of them, so while a toast, the command palette, a context menu or a modal screen is showing, they draw as half blocks and return to pixels after.
+Kitty pictures keep their pixels under a toast, the command palette, a context menu or a modal screen: Kitty's placeholders are text cells, so whatever is drawn on top takes their place. Sixel and iTerm2 pictures paint over text, so while one of those is showing they draw as half blocks and return to pixels after.
 
 Try it:
 

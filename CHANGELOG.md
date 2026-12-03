@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-03
+
+Modal popups over pictures, as found building witt's saved-places list.
+
+### Fixed
+- Kitty pictures keep their pixels under a modal screen, a toast, the command palette or a context menu instead of turning into half blocks. Sixel and iTerm2 still use half blocks while something is on top
+- An opaque background now covers what is beneath it: a popup's background no longer lets the glyphs of the screen under it show through
+- Key bindings on any ancestor of the focused widget fire, nearest first, as in Python Textual. Before, only the focused widget's and the screen root's were checked, so a dialog's Esc binding never fired while a list inside it had focus
+- The Footer of a screen beneath a modal shows that screen's keys, not the modal's
+
+### Changed
+- `ModalScreen` has Textual's `background: $background 60%`: the screen beneath stays visible, dimmed. Background colours with alpha blend over what is beneath (#E0E0E0 text on #121212 under a modal shows as #646464, checked against Textual 8) instead of drawing opaque
+
 ## [0.9.3] - 2026-12-03
 
 ### Fixed
