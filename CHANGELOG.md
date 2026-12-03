@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-02
+
+Input's placeholder and cursor take Textual's colours.
+
+### Added
+- `AppContext::theme_color_over`: a theme colour variable as it shows over a given background, with `auto N%` and alpha blended as Textual does
+
+### Changed
+- Input's placeholder is `$text-disabled` (textual-dark: `#737373` over `$surface`, `#797979` over the focused field), not the dimmed foreground. Checked against Textual 8
+- Input's cursor is drawn in `$input-cursor-foreground` on `$input-cursor-background` instead of reversed text, on the placeholder and on typed text. Themes without those colours, and invalid input, still reverse
+
 ## [0.9.0] - 2026-12-02
 
 Theme colours are now Python Textual's, computed the way Textual computes them, and Button looks like Textual's. Minor bump: most themes' colours change, some a level and some (textual-light, panels) visibly; Button's look and focus change.

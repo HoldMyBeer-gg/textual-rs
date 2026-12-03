@@ -669,6 +669,27 @@ impl AppContext {
             .map(render_style::text_style)
             .unwrap_or_default()
     }
+
+    /// A theme variable (`text-disabled`, `input-cursor-background`) as a
+    /// colour drawn over `bg`, the way Textual composites it: `auto N%` and
+    /// colours with alpha are blended over the background. `None` when the
+    /// theme has no such colour, or it needs a background and `bg` isn't RGB.
+    pub fn theme_color_over(
+        &self,
+        name: &str,
+        bg: Option<ratatui::style::Color>,
+    ) -> Option<ratatui::style::Color> {
+        use crate::css::types::TcssColor;
+        let color = self.theme.resolve(name)?;
+        if let TcssColor::Rgb(r, g, b) = color {
+            return Some(ratatui::style::Color::Rgb(r, g, b));
+        }
+        let Some(ratatui::style::Color::Rgb(r, g, b)) = bg else {
+            return render_style::to_ratatui_color(&color);
+        };
+        let (r, g, b) = crate::css::cascade::color_over((r, g, b), color)?;
+        Some(ratatui::style::Color::Rgb(r, g, b))
+    }
 }
 
 #[cfg(test)]

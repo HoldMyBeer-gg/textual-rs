@@ -85,16 +85,25 @@ fn composite_color(style: &mut ComputedStyle) {
     let TcssColor::Rgb(r, g, b) = style.background else {
         return;
     };
-    let bg = Color::rgb(r.into(), g.into(), b.into());
-    let fg = match style.color {
+    if let Some((r, g, b)) = color_over((r, g, b), style.color) {
+        style.color = TcssColor::Rgb(r, g, b);
+    }
+}
+
+/// `fg` as it shows over the opaque `bg`: `auto` is the background's
+/// contrast colour at its alpha, and a colour with alpha is blended over
+/// it. `None` for colours that need no compositing (opaque, named, reset).
+pub(crate) fn color_over(bg: (u8, u8, u8), fg: TcssColor) -> Option<(u8, u8, u8)> {
+    let bg = Color::rgb(bg.0.into(), bg.1.into(), bg.2.into());
+    let fg = match fg {
         TcssColor::Auto(pct) => bg.contrast_text(f64::from(pct) / 100.0),
         TcssColor::Rgba(r, g, b, a) => {
             Color::rgb(r.into(), g.into(), b.into()).with_alpha(f64::from(a) / 255.0)
         }
-        _ => return,
+        _ => return None,
     };
     let c = bg.over(fg).clamped();
-    style.color = TcssColor::Rgb(c.r as u8, c.g as u8, c.b as u8);
+    Some((c.r as u8, c.g as u8, c.b as u8))
 }
 
 /// A parsed TCSS stylesheet with its rules.
