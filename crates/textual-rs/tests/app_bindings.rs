@@ -184,3 +184,56 @@ fn footer_shows_shown_priority_bindings() {
         .collect();
     assert!(text.contains("Quit"), "footer: {text:?}");
 }
+
+struct QuitScreen;
+impl Widget for QuitScreen {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "QuitScreen"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(Footer)]
+    }
+    fn key_bindings(&self) -> &[KeyBinding] {
+        static B: &[KeyBinding] = &[
+            KeyBinding {
+                key: KeyCode::Char('q'),
+                modifiers: KeyModifiers::CONTROL,
+                action: "quit",
+                description: "Leave",
+                show: true,
+            },
+            KeyBinding {
+                key: KeyCode::Char('s'),
+                modifiers: KeyModifiers::NONE,
+                action: "save",
+                description: "Save",
+                show: true,
+            },
+        ];
+        B
+    }
+}
+
+/// A shown priority binding takes the place of a same-key binding already
+/// listed, so an app keeps its order (a narrow Footer cuts off the end).
+#[test]
+fn shown_priority_binding_keeps_the_place_of_its_key() {
+    let app = TestApp::from_app(
+        60,
+        3,
+        App::new(|| Box::new(QuitScreen)).with_priority_bindings(SHOWN_QUIT),
+    );
+    let buf = app.buffer();
+    let text: String = (0..3)
+        .flat_map(|y| (0..60).map(move |x| (x, y)))
+        .map(|p| buf.cell(p).unwrap().symbol().to_string())
+        .collect();
+    let quit = text.find("Quit").expect("Quit listed");
+    let save = text.find("Save").expect("Save listed");
+    assert!(quit < save, "Quit moved after Save: {text:?}");
+    assert!(
+        !text.contains("Leave"),
+        "shadowed description shown: {text:?}"
+    );
+}

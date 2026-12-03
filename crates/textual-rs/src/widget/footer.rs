@@ -85,12 +85,24 @@ impl Widget for Footer {
                 bindings.push((key, kb.description.to_string()));
             }
         }
-        // Priority bindings fire before any widget's: a shown one takes its
-        // key's place in the list.
+        // Priority bindings fire before any widget's: a shown one replaces a
+        // listed binding on its key where it stands (so the app's order, and
+        // what a narrow Footer cuts off, stays as the app made it), else
+        // goes at the end.
         for kb in ctx.priority_bindings.iter().filter(|kb| kb.show) {
             let key = format_binding(&kb.key, kb.modifiers);
-            bindings.retain(|(k, _)| *k != key);
-            bindings.push((key, kb.description.to_string()));
+            let entry = (key.clone(), kb.description.to_string());
+            match bindings.iter().position(|(k, _)| *k == key) {
+                Some(i) => {
+                    bindings[i] = entry;
+                    let mut n = 0;
+                    bindings.retain(|(k, _)| {
+                        n += usize::from(*k == key);
+                        *k != key || n == 1
+                    });
+                }
+                None => bindings.push(entry),
+            }
         }
         bindings.push(("Tab".to_string(), "Focus".to_string()));
         bindings.push(("Ctrl+P".to_string(), "Palette".to_string()));

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-03
+
+### Changed
+- A shown priority binding takes the Footer place of a listed binding on the same key instead of moving to the end, so an app keeps its order (and what a narrow Footer cuts off)
+
 ## [0.10.1] - 2026-12-03
 
 ### Added
