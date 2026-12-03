@@ -55,6 +55,8 @@ pub struct AppContext {
     /// The App's own bindings (see [`App::with_bindings`](crate::App::with_bindings)),
     /// for the Footer.
     pub(crate) app_bindings: &'static [crate::event::keybinding::KeyBinding],
+    /// See [`App::with_priority_bindings`](crate::App::with_priority_bindings).
+    pub(crate) priority_bindings: &'static [crate::event::keybinding::KeyBinding],
     /// Set by [`AppContext::quit`].
     pub(crate) quit_requested: std::cell::Cell<bool>,
     /// Widgets scheduled to receive `on_mount` on the next event loop tick.
@@ -177,6 +179,7 @@ impl AppContext {
             system_clipboard: false,
             rendering_screen: std::cell::Cell::new(None),
             app_bindings: &[],
+            priority_bindings: crate::app::DEFAULT_PRIORITY_BINDINGS,
             quit_requested: std::cell::Cell::new(false),
             pending_mounts: Vec::new(),
             input_buffer: String::new(),

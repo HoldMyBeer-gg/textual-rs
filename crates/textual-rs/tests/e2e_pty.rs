@@ -108,6 +108,17 @@ impl Widget for Field {
     }
 }
 
+struct Filled;
+impl Widget for Filled {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "Filled"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(textual_rs::Input::new("").with_value("hello"))]
+    }
+}
+
 /// Runs the app named by `TEXTUAL_E2E`; a no-op in a normal test run.
 #[test]
 fn child() {
@@ -117,6 +128,10 @@ fn child() {
     let mut app = match name.as_str() {
         "modal" => App::new(|| Box::new(Base)).with_css("Leaf { height: 1; }"),
         "input" => App::new(|| Box::new(Field)).with_css("Input { width: 30; }"),
+        // OSC 52 only: the test must not touch the machine's clipboard.
+        "copy" => App::new(|| Box::new(Filled))
+            .with_css("Input { width: 30; }")
+            .with_system_clipboard(false),
         other => panic!("unknown scenario {other}"),
     };
     app.run().expect("app failed");
@@ -128,6 +143,8 @@ fn child() {
 
 struct Term {
     screen: Arc<Mutex<vt100::Parser>>,
+    /// Every byte the app wrote.
+    raw: Arc<Mutex<Vec<u8>>>,
     writer: Box<dyn Write + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
 }
@@ -152,12 +169,15 @@ impl Term {
         let screen = Arc::new(Mutex::new(vt100::Parser::new(12, 40, 0)));
         let mut reader = pty.master.try_clone_reader().unwrap();
         let sink = screen.clone();
+        let raw = Arc::new(Mutex::new(Vec::new()));
+        let raw_sink = raw.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 {
                     break;
                 }
+                raw_sink.lock().unwrap().extend_from_slice(&buf[..n]);
                 sink.lock().unwrap().process(&buf[..n]);
             }
         });
@@ -166,6 +186,7 @@ impl Term {
         std::mem::forget(pty.master);
         Term {
             screen,
+            raw,
             writer,
             child,
         }
@@ -239,4 +260,30 @@ fn ctrl_q_quits_from_inside_a_modal() {
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("still running after Ctrl+Q; screen:\n{}", term.text());
+}
+
+/// Copy sends the text to the terminal as OSC 52 (Textual's
+/// copy_to_clipboard): focus selects the Input's value, Ctrl+C copies it.
+#[test]
+fn copy_writes_osc_52_to_the_terminal() {
+    let mut term = Term::spawn("copy");
+    term.wait("the input", |s| s.contains("hello"));
+    term.send(b"\x03");
+    // "hello" in base64.
+    let want: &[u8] = b"\x1b]52;c;aGVsbG8=\x07";
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if term
+            .raw
+            .lock()
+            .unwrap()
+            .windows(want.len())
+            .any(|w| w == want)
+        {
+            term.send(b"\x11");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no OSC 52 for \"hello\"");
 }

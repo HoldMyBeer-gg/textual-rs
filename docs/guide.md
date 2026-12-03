@@ -470,7 +470,7 @@ The app captures the mouse, so to select text on screen the way the terminal nor
 
 ### Copy and Paste
 
-Copying works as in Python Textual. `ctx.copy_to_clipboard(text)` keeps the text in the app (`ctx.clipboard()`) and sends it to the terminal with OSC 52, which sets the terminal's clipboard even over ssh and with no display server; most terminals support it (macOS Terminal does not). In a real terminal it also goes on the system clipboard, held for the life of the app so it stays there on Linux, Wayland included. Input and TextArea copy with Ctrl+C and cut with Ctrl+X.
+Copying works as in Python Textual. `ctx.copy_to_clipboard(text)` keeps the text in the app (`ctx.clipboard()`) and sends it to the terminal with OSC 52, which sets the terminal's clipboard even over ssh and with no display server; most terminals support it (macOS Terminal does not). In a real terminal it also goes on the system clipboard, held for the life of the app so it stays there on Linux, Wayland included. `App::with_system_clipboard(false)` turns that off: OSC 52 only, and paste uses the app's own clipboard. Input and TextArea copy with Ctrl+C and cut with Ctrl+X.
 
 Ctrl+V pastes the system clipboard, or the app's own when there is none. A paste from the terminal (Ctrl+Shift+V, a middle click) arrives whole, as bracketed paste: the focused widget gets an `event::Paste` in `on_event`, bubbling up like any event. Input takes its first line, as Textual's does; TextArea takes all of it.
 
@@ -1065,7 +1065,7 @@ App::new(|| Box::new(MainScreen))
 ```
 
 - `with_bindings`: checked after the focused widget and its ancestors find no binding for the key, whichever screen is on top. Bindings with `show: true` appear in every Footer.
-- `with_priority_bindings`: checked before the focused widget, as Textual's `priority=True`. They replace the default, Ctrl+Q to quit (`DEFAULT_PRIORITY_BINDINGS`); pass `&[]` to have none, or include that binding to keep it.
+- `with_priority_bindings`: checked before the focused widget, as Textual's `priority=True`. They replace the default, Ctrl+Q to quit (`DEFAULT_PRIORITY_BINDINGS`); pass `&[]` to have none, or include that binding to keep it. Those with `show: true` appear in every Footer, so to list Ctrl+Q, pass it again with `show: true`.
 - The action `"quit"` quits; every other action goes to `on_app_action`.
 
 ### Quitting programmatically

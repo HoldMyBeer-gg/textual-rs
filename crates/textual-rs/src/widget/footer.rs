@@ -85,6 +85,13 @@ impl Widget for Footer {
                 bindings.push((key, kb.description.to_string()));
             }
         }
+        // Priority bindings fire before any widget's: a shown one takes its
+        // key's place in the list.
+        for kb in ctx.priority_bindings.iter().filter(|kb| kb.show) {
+            let key = format_binding(&kb.key, kb.modifiers);
+            bindings.retain(|(k, _)| *k != key);
+            bindings.push((key, kb.description.to_string()));
+        }
         bindings.push(("Tab".to_string(), "Focus".to_string()));
         bindings.push(("Ctrl+P".to_string(), "Palette".to_string()));
 
