@@ -136,8 +136,8 @@ pub struct App {
     /// When `true`, skip flushing OSC 8 hyperlinks to stdout after each frame.
     /// Set by test harnesses that use TestBackend.
     skip_hyperlink_flush: bool,
-    /// See [`App::with_priority_bindings`]. Default: Ctrl+Q quits.
-    priority_bindings: &'static [KeyBinding],
+    /// See [`App::with_system_clipboard`].
+    use_system_clipboard: bool,
     /// See [`App::on_app_action`].
     #[allow(clippy::type_complexity)]
     app_action: Option<Box<dyn Fn(&str, &AppContext)>>,
@@ -208,8 +208,8 @@ impl App {
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: false,
-            priority_bindings: DEFAULT_PRIORITY_BINDINGS,
             app_action: None,
+            use_system_clipboard: true,
         }
     }
 
@@ -246,8 +246,8 @@ impl App {
             horizontal_breakpoints: Vec::new(),
             vertical_breakpoints: Vec::new(),
             skip_hyperlink_flush: true,
-            priority_bindings: DEFAULT_PRIORITY_BINDINGS,
             app_action: None,
+            use_system_clipboard: true,
         }
     }
 
@@ -535,7 +535,16 @@ impl App {
     /// top: Textual's `priority=True`. They replace the default, Ctrl+Q to
     /// quit ([`DEFAULT_PRIORITY_BINDINGS`]); pass `&[]` to have none.
     pub fn with_priority_bindings(mut self, bindings: &'static [KeyBinding]) -> Self {
-        self.priority_bindings = bindings;
+        self.ctx.priority_bindings = bindings;
+        self
+    }
+
+    /// Whether copy and paste also use the system clipboard (default true).
+    /// With `false`, copied text goes to the terminal as OSC 52 only and
+    /// paste uses the app's own clipboard: for an app run over ssh, or a
+    /// test that must not touch the machine's clipboard.
+    pub fn with_system_clipboard(mut self, on: bool) -> Self {
+        self.use_system_clipboard = on;
         self
     }
 
@@ -660,7 +669,7 @@ impl App {
         // From here until the guard drops, stderr is the app's screen.
         crate::diag::set_screen_owned(true);
         self.live_terminal = true;
-        self.ctx.system_clipboard = true;
+        self.ctx.system_clipboard = self.use_system_clipboard;
 
         // Ask about image support while nothing else is reading stdin.
         #[cfg(feature = "images")]
@@ -1095,7 +1104,7 @@ impl App {
     /// Returns true if the event was handled by a binding or on_event handler.
     pub fn handle_key_event(&mut self, k: crossterm::event::KeyEvent) -> bool {
         // Priority App bindings come first, overlays and modals included.
-        if self.try_app_bindings(self.priority_bindings, &k) {
+        if self.try_app_bindings(self.ctx.priority_bindings, &k) {
             return true;
         }
         // 0a. If overlay is active, route keys to it

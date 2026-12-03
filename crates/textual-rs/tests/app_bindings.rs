@@ -157,3 +157,30 @@ fn ctrl_q_sends_quit_by_default() {
     app.inject_key_event(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL));
     assert!(app.quit_requested(), "Ctrl+Q did not quit");
 }
+
+static SHOWN_QUIT: &[KeyBinding] = &[KeyBinding {
+    key: KeyCode::Char('q'),
+    modifiers: KeyModifiers::CONTROL,
+    action: "quit",
+    description: "Quit",
+    show: true,
+}];
+
+/// A shown priority binding appears in the Footer, so an app can list
+/// Ctrl+Q without binding it a second time on a screen.
+#[test]
+fn footer_shows_shown_priority_bindings() {
+    let app = TestApp::from_app(
+        60,
+        6,
+        App::new(|| Box::new(Base))
+            .with_css("Base { layout-direction: vertical; } Leaf { height: 1; }")
+            .with_priority_bindings(SHOWN_QUIT),
+    );
+    let buf = app.buffer();
+    let text: String = (0..6)
+        .flat_map(|y| (0..60).map(move |x| (x, y)))
+        .map(|p| buf.cell(p).unwrap().symbol().to_string())
+        .collect();
+    assert!(text.contains("Quit"), "footer: {text:?}");
+}

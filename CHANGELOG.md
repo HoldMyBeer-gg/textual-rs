@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-03
+
+### Added
+- `App::with_system_clipboard(false)`: copy goes to the terminal as OSC 52 only, paste uses the app's own clipboard (for apps run over ssh, and tests that must not touch the machine's clipboard)
+- The Footer lists priority App bindings with `show: true`, in place of any other binding on the same key. To show Ctrl+Q, pass it with `show: true` to `App::with_priority_bindings`
+
 ## [0.10.0] - 2026-12-03
 
 Copy and paste as Python Textual does them, and bindings on the App. Minor bump: `AppEvent` has a new `Paste` variant, and Ctrl+Q now quits by default.
