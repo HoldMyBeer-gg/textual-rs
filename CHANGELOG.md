@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
+Copy and paste as Python Textual does them. Minor bump: `AppEvent` has a new `Paste` variant.
+
+### Added
+- `AppContext::copy_to_clipboard`, `clipboard` and `paste_text`: copied text is kept by the app and sent to the terminal with OSC 52 (Textual's `copy_to_clipboard`), which works over ssh and needs no display server
+- Bracketed paste: a terminal paste arrives whole as `event::Paste`, sent to the focused widget and bubbled up, instead of one key event per character. Input takes the first line (as Textual's does), so a pasted newline no longer submits it part way; TextArea takes all of it
+- `AppEvent::Paste`
+
+### Fixed
+- Copy on Linux: the system clipboard handle is now kept for the life of the app (the clipboard is served by the process that set it, so text copied with a short-lived handle could vanish), and arboard's Wayland support is on
+- Ctrl+V pastes the app's own clipboard when there is no system clipboard
+
+### Changed
+- Input and TextArea copy and cut through `copy_to_clipboard` instead of creating a clipboard handle each time
+
 ## [0.9.7] - 2026-12-03
 
 ### Fixed

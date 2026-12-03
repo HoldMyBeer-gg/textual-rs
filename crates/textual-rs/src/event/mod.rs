@@ -20,6 +20,8 @@ pub enum AppEvent {
     Key(KeyEvent),
     /// A mouse event from the terminal.
     Mouse(MouseEvent),
+    /// Text pasted into the terminal (bracketed paste), delivered whole.
+    Paste(String),
     /// Terminal was resized to (columns, rows).
     Resize(u16, u16),
     /// Reserved for periodic tick events from spawn_tick_timer.
@@ -28,4 +30,13 @@ pub enum AppEvent {
     RenderRequest,
     /// Application has requested a clean exit.
     Quit,
+}
+
+/// Text pasted into the terminal, sent to the focused widget's `on_event`
+/// and bubbled up, as Textual's `events.Paste`. Arrives whole, newlines
+/// included, rather than as one key event per character.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paste {
+    /// The pasted text.
+    pub text: String,
 }

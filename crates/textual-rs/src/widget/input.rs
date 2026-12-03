@@ -250,6 +250,23 @@ impl Input {
         self.emit_changed(ctx);
     }
 
+    /// Insert pasted text at the cursor, replacing any selection. Only the
+    /// first line is taken, as in Textual.
+    fn paste(&self, text: &str, ctx: &AppContext) {
+        let line = text.lines().next().unwrap_or("");
+        if line.is_empty() {
+            return;
+        }
+        if self.has_selection() {
+            self.delete_selection(ctx);
+        }
+        self.selection_anchor.set(None);
+        let pos = self.cursor_pos.get();
+        self.value.update(|v| v.insert_str(pos, line));
+        self.cursor_pos.set(pos + line.len());
+        self.emit_changed(ctx);
+    }
+
     fn emit_changed(&self, ctx: &AppContext) {
         self.run_validation();
         if let Some(id) = self.own_id.get() {
@@ -458,6 +475,10 @@ impl Widget for Input {
     }
 
     fn on_event(&self, event: &dyn std::any::Any, ctx: &AppContext) -> EventPropagation {
+        if let Some(paste) = event.downcast_ref::<crate::event::Paste>() {
+            self.paste(&paste.text, ctx);
+            return EventPropagation::Stop;
+        }
         if let Some(key_event) = event.downcast_ref::<KeyEvent>() {
             match key_event.code {
                 KeyCode::Char(c)
@@ -534,43 +555,16 @@ impl Widget for Input {
             // Clipboard actions
             "copy" => {
                 if let Some(text) = self.selected_text() {
-                    let _ = (|| -> anyhow::Result<()> {
-                        let mut clipboard = arboard::Clipboard::new()?;
-                        clipboard.set_text(text)?;
-                        Ok(())
-                    })();
+                    ctx.copy_to_clipboard(&text);
                 }
             }
             "cut" => {
                 if let Some(text) = self.selected_text() {
-                    let _ = (|| -> anyhow::Result<()> {
-                        let mut clipboard = arboard::Clipboard::new()?;
-                        clipboard.set_text(text)?;
-                        Ok(())
-                    })();
+                    ctx.copy_to_clipboard(&text);
                     self.delete_selection(ctx);
                 }
             }
-            "paste" => {
-                let result = (|| -> anyhow::Result<String> {
-                    let mut clipboard = arboard::Clipboard::new()?;
-                    Ok(clipboard.get_text()?)
-                })();
-                if let Ok(text) = result {
-                    // Delete selection first if any
-                    if self.has_selection() {
-                        self.delete_selection(ctx);
-                    }
-                    // Insert pasted text at cursor (single line -- strip newlines)
-                    let clean_text: String = text.lines().collect::<Vec<_>>().join(" ");
-                    let pos = self.cursor_pos.get();
-                    self.value.update(|v| {
-                        v.insert_str(pos, &clean_text);
-                    });
-                    self.cursor_pos.set(pos + clean_text.len());
-                    self.emit_changed(ctx);
-                }
-            }
+            "paste" => self.paste(&ctx.paste_text(), ctx),
 
             // Editing actions
             "delete_back" => {

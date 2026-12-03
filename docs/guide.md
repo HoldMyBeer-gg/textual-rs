@@ -8,7 +8,7 @@ Add textual-rs to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.9"
+textual-rs = "0.10"
 ```
 
 ### Minimal Application
@@ -466,6 +466,24 @@ fn click_action(&self) -> Option<&str> {
 
 The framework handles click-to-focus automatically. Right-click triggers context menus (see below).
 
+The app captures the mouse, so to select text on screen the way the terminal normally does, hold Shift while you drag.
+
+### Copy and Paste
+
+Copying works as in Python Textual. `ctx.copy_to_clipboard(text)` keeps the text in the app (`ctx.clipboard()`) and sends it to the terminal with OSC 52, which sets the terminal's clipboard even over ssh and with no display server; most terminals support it (macOS Terminal does not). In a real terminal it also goes on the system clipboard, held for the life of the app so it stays there on Linux, Wayland included. Input and TextArea copy with Ctrl+C and cut with Ctrl+X.
+
+Ctrl+V pastes the system clipboard, or the app's own when there is none. A paste from the terminal (Ctrl+Shift+V, a middle click) arrives whole, as bracketed paste: the focused widget gets an `event::Paste` in `on_event`, bubbling up like any event. Input takes its first line, as Textual's does; TextArea takes all of it.
+
+```rust
+fn on_event(&self, event: &dyn std::any::Any, ctx: &AppContext) -> EventPropagation {
+    if let Some(paste) = event.downcast_ref::<textual_rs::event::Paste>() {
+        // paste.text
+        return EventPropagation::Stop;
+    }
+    EventPropagation::Continue
+}
+```
+
 ### Context Menus
 
 Provide right-click menu items:
@@ -884,7 +902,7 @@ Box::new(ScrollRegion::new(Box::new(MessagePane { lines: vec![] })))
 With the `images` feature, the `Image` widget draws real pixels over the Kitty, Sixel or iTerm2 graphics protocols, and half blocks (two pixels per cell) everywhere else.
 
 ```toml
-textual-rs = { version = "0.9", features = ["images"] }
+textual-rs = { version = "0.10", features = ["images"] }
 ```
 
 ```rust

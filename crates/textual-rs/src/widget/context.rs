@@ -42,6 +42,13 @@ pub struct AppContext {
     /// Saved focus state for each screen push. Parallel to screen_stack.
     /// `push_screen` saves `focused_widget` here; `pop_screen` restores it.
     pub focus_history: Vec<Option<WidgetId>>,
+    /// Text copied in the app (Textual's `App.clipboard`).
+    clipboard: RefCell<String>,
+    /// OSC 52 sequences waiting to be written to the terminal.
+    osc52: RefCell<Vec<String>>,
+    /// Also use the system clipboard. On in a real terminal, off headless so
+    /// tests never touch it.
+    pub(crate) system_clipboard: bool,
     /// The screen whose widgets are being drawn right now (a Footer beneath
     /// a modal shows its own screen's keys).
     pub(crate) rendering_screen: std::cell::Cell<Option<WidgetId>>,
@@ -160,6 +167,9 @@ impl AppContext {
             hovered_widget: None,
             screen_stack: Vec::new(),
             focus_history: Vec::new(),
+            clipboard: RefCell::new(String::new()),
+            osc52: RefCell::new(Vec::new()),
+            system_clipboard: false,
             rendering_screen: std::cell::Cell::new(None),
             pending_mounts: Vec::new(),
             input_buffer: String::new(),
@@ -672,6 +682,41 @@ impl AppContext {
             .get(id)
             .map(render_style::text_style)
             .unwrap_or_default()
+    }
+
+    /// Copy `text` to the clipboard, as Textual's `copy_to_clipboard`: the
+    /// app keeps it (see [`clipboard`](Self::clipboard)) and asks the
+    /// terminal to take it with OSC 52, which works over ssh. In a real
+    /// terminal it goes on the system clipboard too.
+    pub fn copy_to_clipboard(&self, text: &str) {
+        *self.clipboard.borrow_mut() = text.to_string();
+        self.osc52.borrow_mut().push(crate::clipboard::osc52(text));
+        if self.system_clipboard {
+            crate::clipboard::set_system(text);
+        }
+    }
+
+    /// The text last copied in this app.
+    pub fn clipboard(&self) -> String {
+        self.clipboard.borrow().clone()
+    }
+
+    /// What a paste key (Ctrl+V) inserts: the system clipboard when there is
+    /// one with text, otherwise the app's own.
+    pub fn paste_text(&self) -> String {
+        if self.system_clipboard {
+            if let Some(text) = crate::clipboard::get_system().filter(|t| !t.is_empty()) {
+                return text;
+            }
+        }
+        self.clipboard()
+    }
+
+    /// Take the OSC 52 sequences queued by
+    /// [`copy_to_clipboard`](Self::copy_to_clipboard); the app writes them
+    /// to the terminal after each frame.
+    pub fn take_osc52(&self) -> Vec<String> {
+        std::mem::take(&mut *self.osc52.borrow_mut())
     }
 
     /// A theme variable (`text-disabled`, `input-cursor-background`) as a

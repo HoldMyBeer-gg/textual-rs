@@ -78,6 +78,7 @@
 pub mod animation;
 pub mod app;
 pub mod canvas;
+mod clipboard;
 pub mod command;
 pub mod css;
 pub(crate) mod diag;
