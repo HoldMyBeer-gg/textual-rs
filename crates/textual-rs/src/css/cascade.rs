@@ -226,6 +226,12 @@ pub(crate) fn resolve_cascade_tracking_focus(
         } else {
             TcssColor::Rgb(r, g, b)
         };
+        // Textual's Screen is `color: $foreground`: the dim needs a colour to
+        // blend text in the terminal's default colour from.
+        if modal {
+            let (r, g, b) = ctx.theme.foreground;
+            style.color = TcssColor::Rgb(r, g, b);
+        }
     }
     for (_, _, _, _, decls) in &matched {
         let resolved = resolve_variables(decls, &ctx.theme);

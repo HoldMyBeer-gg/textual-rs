@@ -87,3 +87,49 @@ fn modal_screen_dims_the_screen_beneath() {
         (Color::Rgb(0x64, 0x64, 0x64), Color::Rgb(0x12, 0x12, 0x12))
     );
 }
+
+/// Text in the terminal's default colour (no fg set).
+struct Plain;
+impl Widget for Plain {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        buf.set_string(area.x, area.y, "Hours", Style::default());
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Plain"
+    }
+}
+
+fn plain_under_modal(css: &str) -> TestApp {
+    let mut app = TestApp::from_app(
+        20,
+        8,
+        App::new(|| Box::new(Plain)).with_css(&format!(
+            "Popup {{ width: 4; height: 1; dock: bottom; }} {css}"
+        )),
+    );
+    app.ctx()
+        .push_screen_deferred(Box::new(ModalScreen::new(Box::new(Popup))));
+    app.process_event(AppEvent::RenderRequest);
+    app
+}
+
+/// Default-colour text dims like any other under the 60% modal (Textual's
+/// Screen is `color: $foreground`), instead of vanishing into the dim.
+#[test]
+fn default_colour_text_dims_under_a_modal() {
+    let app = plain_under_modal("");
+    let cell = app.buffer().cell((0, 0)).unwrap();
+    assert_eq!(cell.symbol(), "H");
+    assert_ne!(cell.fg, cell.bg, "text vanished into the dim");
+    // textual-dark $foreground #E0E0E0 60% toward #121212.
+    assert_eq!(cell.fg, Color::Rgb(0x64, 0x64, 0x64));
+}
+
+/// A transparent modal leaves the screen beneath exactly as it was.
+#[test]
+fn transparent_modal_leaves_the_screen_beneath_alone() {
+    let app = plain_under_modal("ModalScreen { background: transparent; }");
+    let cell = app.buffer().cell((0, 0)).unwrap();
+    assert_eq!(cell.symbol(), "H");
+    assert_eq!(cell.fg, Color::Reset, "default-colour text changed");
+}
