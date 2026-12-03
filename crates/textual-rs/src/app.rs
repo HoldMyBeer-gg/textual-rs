@@ -666,177 +666,32 @@ impl App {
                         Ok(AppEvent::Key(k)) if k.kind != KeyEventKind::Press => {}
 
                         Ok(AppEvent::Key(k)) => {
-                            // 0a. If overlay is active, route key event to it
-                            if self.ctx.active_overlay.borrow().is_some() {
-                                {
-                                    let overlay = self.ctx.active_overlay.borrow();
-                                    if let Some(ref widget) = *overlay {
-                                        // First try key bindings
-                                        let mut binding_handled = false;
-                                        for binding in widget.key_bindings() {
-                                            if binding.matches(k.code, k.modifiers) {
-                                                widget.on_action(binding.action, &self.ctx);
-                                                binding_handled = true;
-                                                break;
-                                            }
-                                        }
-                                        if !binding_handled {
-                                            // Then try on_event (for char input, etc.)
-                                            widget.on_event(&k as &dyn std::any::Any, &self.ctx);
-                                        }
-                                    }
-                                }
-                                // Drain deferred dismiss
-                                if self.ctx.pending_overlay_dismiss.get() {
-                                    self.ctx.pending_overlay_dismiss.set(false);
-                                    *self.ctx.active_overlay.borrow_mut() = None;
-                                }
-                                self.full_render_pass(&mut terminal)?;
-                                continue;
-                            }
-
-                            // 0. Ctrl+P: open command palette
-                            if k.code == KeyCode::Char('p')
-                                && k.modifiers.contains(KeyModifiers::CONTROL)
-                            {
-                                let commands = self.command_registry.discover_all(&self.ctx);
-                                let palette = crate::command::CommandPalette::new(commands);
-                                *self.ctx.active_overlay.borrow_mut() = Some(Box::new(palette));
-                                self.full_render_pass(&mut terminal)?;
-                                continue;
-                            }
-
-                            // 0b. theme cycle key (default F5, configurable via with_theme_cycle_key)
-                            if k.code == self.theme_cycle_key.0
-                                && k.modifiers.contains(self.theme_cycle_key.1)
-                            {
-                                self.cycle_theme();
-                                self.full_render_pass(&mut terminal)?;
-                                continue;
-                            }
-
-                            // Ctrl+C: route to copy if focused widget has text selection,
-                            // otherwise use double-tap-to-quit pattern.
-                            if k.code == KeyCode::Char('c')
-                                && k.modifiers.contains(KeyModifiers::CONTROL)
-                            {
-                                let widget_has_selection = self.ctx.focused_widget
-                                    .and_then(|id| self.ctx.arena.get(id))
-                                    .map(|w| w.has_text_selection())
-                                    .unwrap_or(false);
-
-                                if widget_has_selection {
-                                    // Route to widget's copy action via key bindings
-                                    if let Some(focused_id) = self.ctx.focused_widget {
-                                        if let Some(widget) = self.ctx.arena.get(focused_id) {
-                                            for binding in widget.key_bindings() {
-                                                if binding.matches(k.code, k.modifiers) {
-                                                    widget.on_action(binding.action, &self.ctx);
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    self.last_ctrl_c = None;
-                                    self.full_render_pass(&mut terminal)?;
-                                    continue;
-                                }
-
-                                // No selection: double-tap to quit (within 500ms)
+                            // Ctrl+C with nothing selected: double tap to quit.
+                            // Everything else goes through handle_key_event,
+                            // the same path TestApp drives.
+                            let ctrl_c = k.code == KeyCode::Char('c')
+                                && k.modifiers.contains(KeyModifiers::CONTROL);
+                            let selection = self
+                                .ctx
+                                .focused_widget
+                                .and_then(|id| self.ctx.arena.get(id))
+                                .is_some_and(|w| w.has_text_selection());
+                            if ctrl_c && !selection && self.ctx.active_overlay.borrow().is_none() {
                                 let now = std::time::Instant::now();
-                                if let Some(last) = self.last_ctrl_c {
-                                    if now.duration_since(last).as_millis() < 500 {
-                                        break; // Double-tap -- quit
-                                    }
+                                if self
+                                    .last_ctrl_c
+                                    .is_some_and(|last| now.duration_since(last).as_millis() < 500)
+                                {
+                                    break; // Double tap: quit
                                 }
                                 self.last_ctrl_c = Some(now);
                                 self.full_render_pass(&mut terminal)?;
                                 continue;
                             }
-
-                            // 2. Check focused widget's key bindings
-                            let mut handled = false;
-                            if let Some(focused_id) = self.ctx.focused_widget {
-                                if let Some(widget) = self.ctx.arena.get(focused_id) {
-                                    for binding in widget.key_bindings() {
-                                        if binding.matches(k.code, k.modifiers) {
-                                            widget.on_action(binding.action, &self.ctx);
-                                            handled = true;
-                                            break;
-                                        }
-                                    }
-                                }
+                            if ctrl_c {
+                                self.last_ctrl_c = None;
                             }
-
-                            // 2b. Check active screen's key bindings (screens can't be focused
-                            //     directly, so their bindings are never reached via step 2).
-                            if !handled {
-                                if let Some(&screen_id) = self.ctx.screen_stack.last() {
-                                    if let Some(screen) = self.ctx.arena.get(screen_id) {
-                                        for binding in screen.key_bindings() {
-                                            if binding.matches(k.code, k.modifiers) {
-                                                screen.on_action(binding.action, &self.ctx);
-                                                handled = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 3. If not handled by binding, dispatch as key event to focused widget, then bubble.
-                            //    If no widget is focused, fall back to dispatching to the screen root.
-                            if !handled {
-                                if let Some(focused_id) = self.ctx.focused_widget {
-                                    dispatch_message(focused_id, &k, &self.ctx);
-                                    handled = true;
-                                } else if let Some(&screen_id) = self.ctx.screen_stack.last() {
-                                    dispatch_message(screen_id, &k, &self.ctx);
-                                    handled = true;
-                                }
-                            }
-
-                            // 3.5. Shift+F10 or Menu key → open context menu
-                            if !handled {
-                                let is_context_key = matches!(k.code, KeyCode::F(10) if k.modifiers.contains(KeyModifiers::SHIFT))
-                                    || matches!(k.code, KeyCode::Menu);
-                                if is_context_key {
-                                    if let Some(focused_id) = self.ctx.focused_widget {
-                                        if let Some(widget) = self.ctx.arena.get(focused_id) {
-                                            let items = widget.context_menu_items();
-                                            if !items.is_empty() {
-                                                // Position at widget's top-left (approximate)
-                                                let (ax, ay) = self.hit_map.as_ref()
-                                                    .and({
-                                                        // Use first cell of focused widget as anchor
-                                                        None::<(u16, u16)> // fallback below
-                                                    })
-                                                    .unwrap_or((0, 0));
-                                                let overlay = crate::widget::context_menu::ContextMenuOverlay::new(
-                                                    items, Some(focused_id), ax, ay,
-                                                );
-                                                *self.ctx.active_overlay.borrow_mut() = Some(Box::new(overlay));
-                                                handled = true;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 4. App-level key handling (Tab for focus cycling)
-                            if !handled || matches!(k.code, KeyCode::Tab) {
-                                match k.code {
-                                    KeyCode::Tab if k.modifiers.contains(KeyModifiers::SHIFT) => {
-                                        advance_focus_backward(&mut self.ctx);
-                                    }
-                                    KeyCode::Tab => {
-                                        advance_focus(&mut self.ctx);
-                                    }
-                                    _ => {}
-                                }
-                            }
-
-                            // 5. Drain message queue + process deferred screens
+                            self.handle_key_event(k);
                             self.drain_message_queue();
                             self.drain_mouse_capture_changes();
                             self.process_deferred_screens();
@@ -844,128 +699,12 @@ impl App {
                         }
 
                         Ok(AppEvent::Mouse(m)) => {
-                            use crossterm::event::{MouseEventKind, MouseButton};
-
-                            // Shift+mouse bypasses capture -- let terminal handle native text selection.
-                            // When Shift is held, crossterm still delivers the event but we ignore it,
-                            // allowing the terminal emulator to handle selection natively.
-                            if m.modifiers.contains(KeyModifiers::SHIFT) {
-                                continue;
-                            }
-
-                            // If mouse capture is disabled (stack top = false), skip all mouse handling.
-                            // Events may still arrive briefly after DisableMouseCapture is sent.
-                            if !self.ctx.mouse_capture_stack.is_enabled() {
-                                continue;
-                            }
-
-                            // Route to overlay if active
-                            if self.ctx.active_overlay.borrow().is_some() {
-                                {
-                                    let overlay = self.ctx.active_overlay.borrow();
-                                    if let Some(ref widget) = *overlay {
-                                        widget.on_event(&m as &dyn std::any::Any, &self.ctx);
-                                    }
-                                }
-                                if self.ctx.pending_overlay_dismiss.get() {
-                                    self.ctx.pending_overlay_dismiss.set(false);
-                                    *self.ctx.active_overlay.borrow_mut() = None;
-                                }
-                                self.full_render_pass(&mut terminal)?;
-                                continue;
-                            }
-
-                            match m.kind {
-                                MouseEventKind::Down(MouseButton::Right) => {
-                                    // Right-click: walk parent chain to find context menu items
-                                    if let Some(ref hit_map) = self.hit_map {
-                                        if let Some(target_id) = hit_map.hit_test(m.column, m.row) {
-                                            let chain = crate::event::dispatch::collect_parent_chain(target_id, &self.ctx);
-                                            for &id in &chain {
-                                                if let Some(widget) = self.ctx.arena.get(id) {
-                                                    let items = widget.context_menu_items();
-                                                    if !items.is_empty() {
-                                                        let overlay = crate::widget::context_menu::ContextMenuOverlay::new(
-                                                            items, Some(id), m.column, m.row,
-                                                        );
-                                                        *self.ctx.active_overlay.borrow_mut() = Some(Box::new(overlay));
-                                                        self.process_deferred_screens();
-                                                        self.full_render_pass(&mut terminal)?;
-                                                        break;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                MouseEventKind::Down(_) => {
-                                    // Left/middle click: focus + activate
-                                    if let Some(ref hit_map) = self.hit_map {
-                                        if let Some(target_id) = hit_map.hit_test(m.column, m.row) {
-                                            if let Some(widget) = self.ctx.arena.get(target_id) {
-                                                if widget.can_focus() {
-                                                    self.ctx.focused_widget = Some(target_id);
-                                                }
-                                                if let Some(action) = widget.click_action() {
-                                                    widget.on_action(action, &self.ctx);
-                                                }
-                                            }
-                                            dispatch_message(target_id, &m, &self.ctx);
-                                            self.drain_message_queue();
-                                            self.drain_mouse_capture_changes();
-                                            self.process_deferred_screens();
-                                            self.full_render_pass(&mut terminal)?;
-                                        }
-                                    }
-                                }
-                                MouseEventKind::ScrollDown
-                                | MouseEventKind::ScrollUp
-                                | MouseEventKind::ScrollLeft
-                                | MouseEventKind::ScrollRight => {
-                                    let action = match m.kind {
-                                        MouseEventKind::ScrollUp => "scroll_up",
-                                        MouseEventKind::ScrollDown => "scroll_down",
-                                        MouseEventKind::ScrollLeft => "scroll_left",
-                                        MouseEventKind::ScrollRight => "scroll_right",
-                                        _ => unreachable!(),
-                                    };
-                                    if let Some(ref hit_map) = self.hit_map {
-                                        if let Some(target_id) = hit_map.hit_test(m.column, m.row) {
-                                            // Dispatch as action, bubbling up the parent chain
-                                            // so scrollable containers (Log, ScrollView, ListView)
-                                            // respond to mouse wheel.
-                                            dispatch_scroll_action(target_id, action, &self.ctx);
-                                            self.drain_message_queue();
-                                            self.drain_mouse_capture_changes();
-                                            self.process_deferred_screens();
-                                            self.full_render_pass(&mut terminal)?;
-                                        }
-                                    }
-                                }
-                                MouseEventKind::Moved => {
-                                    if let Some(ref hit_map) = self.hit_map {
-                                        let new_hover = hit_map.hit_test(m.column, m.row);
-                                        let old_hover = self.ctx.hovered_widget;
-                                        if new_hover != old_hover {
-                                            // Clear old hover pseudo-class
-                                            if let Some(old_id) = old_hover {
-                                                if let Some(pcs) = self.ctx.pseudo_classes.get_mut(old_id) {
-                                                    pcs.remove(&crate::css::types::PseudoClass::Hover);
-                                                }
-                                            }
-                                            // Set new hover pseudo-class
-                                            if let Some(new_id) = new_hover {
-                                                if let Some(pcs) = self.ctx.pseudo_classes.get_mut(new_id) {
-                                                    pcs.insert(crate::css::types::PseudoClass::Hover);
-                                                }
-                                            }
-                                            self.ctx.hovered_widget = new_hover;
-                                            self.full_render_pass(&mut terminal)?;
-                                        }
-                                    }
-                                }
-                                _ => {} // Ignore drag for now
-                            }
+                            // The same path TestApp drives.
+                            self.handle_mouse_event(m);
+                            self.drain_message_queue();
+                            self.drain_mouse_capture_changes();
+                            self.process_deferred_screens();
+                            self.full_render_pass(&mut terminal)?;
                         }
 
                         Ok(AppEvent::Resize(_, _)) => {

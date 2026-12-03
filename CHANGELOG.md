@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-03
+
+### Fixed
+- Key bindings on an ancestor of the focused widget (0.9.4) now fire in a real terminal too. The running app had its own copy of the key and mouse handling, separate from the one tests drive, and only the tested copy was fixed; the event loop now calls the same `handle_key_event` and `handle_mouse_event`
+
+### Added
+- End-to-end tests that run the app in a real pseudo-terminal, send it bytes and read its screen back (Unix)
+
 ## [0.9.5] - 2026-12-03
 
 ### Fixed
