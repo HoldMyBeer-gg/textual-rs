@@ -42,6 +42,9 @@ pub struct AppContext {
     /// Saved focus state for each screen push. Parallel to screen_stack.
     /// `push_screen` saves `focused_widget` here; `pop_screen` restores it.
     pub focus_history: Vec<Option<WidgetId>>,
+    /// The screen whose widgets are being drawn right now (a Footer beneath
+    /// a modal shows its own screen's keys).
+    pub(crate) rendering_screen: std::cell::Cell<Option<WidgetId>>,
     /// Widgets scheduled to receive `on_mount` on the next event loop tick.
     pub pending_mounts: Vec<WidgetId>,
     /// Temporary input buffer for demo purposes (Phase 3 replaces with proper reactive state).
@@ -157,6 +160,7 @@ impl AppContext {
             hovered_widget: None,
             screen_stack: Vec::new(),
             focus_history: Vec::new(),
+            rendering_screen: std::cell::Cell::new(None),
             pending_mounts: Vec::new(),
             input_buffer: String::new(),
             event_tx: None,

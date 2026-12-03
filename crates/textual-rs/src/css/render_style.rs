@@ -53,11 +53,56 @@ pub fn text_style(cs: &ComputedStyle) -> Style {
 
 /// Fill the entire area with the background color from a ComputedStyle.
 pub fn fill_background(cs: &ComputedStyle, area: Rect, buf: &mut Buffer) {
+    // An opaque background owns its cells, as in Textual: whatever was drawn
+    // beneath (a screen under a modal, a sibling) is cleared, not only
+    // recoloured. A translucent one keeps what's under it.
+    let opaque = matches!(
+        cs.background,
+        TcssColor::Rgb(..) | TcssColor::Named(_) | TcssColor::Rgba(.., 255)
+    );
+    if let TcssColor::Rgba(r, g, b, a) = cs.background {
+        if a < 255 {
+            blend_over(Color::Rgb(r, g, b), f64::from(a) / 255.0, area, buf);
+            return;
+        }
+    }
     if let Some(bg) = to_ratatui_color(&cs.background) {
         for y in area.y..area.y + area.height {
             for x in area.x..area.x + area.width {
                 if let Some(cell) = buf.cell_mut((x, y)) {
+                    if opaque {
+                        cell.reset();
+                    }
                     cell.set_bg(bg);
+                }
+            }
+        }
+    }
+}
+
+/// A translucent background over what is already drawn, as Textual's
+/// compositor does: each cell's colours move `alpha` of the way toward
+/// `color` (Textual's truncating blend), and its symbol stays. Kitty
+/// placeholder cells keep their foreground, which names the picture.
+fn blend_over(color: Color, alpha: f64, area: Rect, buf: &mut Buffer) {
+    use super::design::Color as C;
+    let Color::Rgb(r, g, b) = color else {
+        return;
+    };
+    let over = C::rgb(i64::from(r), i64::from(g), i64::from(b));
+    let mix = |c: Color| match c {
+        Color::Rgb(cr, cg, cb) => {
+            let m = C::rgb(i64::from(cr), i64::from(cg), i64::from(cb)).blend(over, alpha, None);
+            Color::Rgb(m.r as u8, m.g as u8, m.b as u8)
+        }
+        _ => color,
+    };
+    for y in area.y..area.y + area.height {
+        for x in area.x..area.x + area.width {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.bg = mix(cell.bg);
+                if !cell.symbol().contains('\u{10EEEE}') {
+                    cell.fg = mix(cell.fg);
                 }
             }
         }

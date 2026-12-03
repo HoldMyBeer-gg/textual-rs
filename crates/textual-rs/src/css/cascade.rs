@@ -217,9 +217,15 @@ pub(crate) fn resolve_cascade_tracking_focus(
     let mut style = ComputedStyle::default();
     // A screen gets Textual's Screen default, `background: $background`,
     // when the app uses the widget defaults at all.
+    // A ModalScreen's is `$background 60%`: it dims the screen beneath.
     if stylesheets.iter().any(|s| s.defaults) && ctx.screen_stack.contains(&widget_id) {
         let (r, g, b) = ctx.theme.background;
-        style.background = TcssColor::Rgb(r, g, b);
+        let modal = ctx.arena.get(widget_id).is_some_and(|w| w.is_modal());
+        style.background = if modal {
+            TcssColor::Rgba(r, g, b, 153)
+        } else {
+            TcssColor::Rgb(r, g, b)
+        };
     }
     for (_, _, _, _, decls) in &matched {
         let resolved = resolve_variables(decls, &ctx.theme);
