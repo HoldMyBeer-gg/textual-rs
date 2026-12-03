@@ -1,4 +1,5 @@
 //! Footer widget that displays the active key bindings.
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -53,7 +54,7 @@ impl Widget for Footer {
         // The keys are those of the screen this Footer sits on: beneath a
         // modal, that screen and the focus it saved, not the modal's.
         let (screen_id, focused_id) = own_screen(ctx);
-        let mut bindings: Vec<(String, String)> = Vec::new();
+        let mut bindings: Vec<(String, String, KeyEvent)> = Vec::new();
         let focused = focused_id
             .and_then(|id| ctx.arena.get(id))
             .map(|w| w.key_bindings())
@@ -62,6 +63,7 @@ impl Widget for Footer {
             bindings.push((
                 format_binding(&kb.key, kb.modifiers),
                 kb.description.to_string(),
+                KeyEvent::new(kb.key, kb.modifiers),
             ));
         }
         let screen = screen_id
@@ -76,13 +78,18 @@ impl Widget for Footer {
                 bindings.push((
                     format_binding(&kb.key, kb.modifiers),
                     kb.description.to_string(),
+                    KeyEvent::new(kb.key, kb.modifiers),
                 ));
             }
         }
         for kb in ctx.app_bindings.iter().filter(|kb| kb.show) {
             let key = format_binding(&kb.key, kb.modifiers);
-            if !bindings.iter().any(|(k, _)| *k == key) {
-                bindings.push((key, kb.description.to_string()));
+            if !bindings.iter().any(|(k, _, _)| *k == key) {
+                bindings.push((
+                    key,
+                    kb.description.to_string(),
+                    KeyEvent::new(kb.key, kb.modifiers),
+                ));
             }
         }
         // Priority bindings fire before any widget's: a shown one replaces a
@@ -91,12 +98,16 @@ impl Widget for Footer {
         // goes at the end.
         for kb in ctx.priority_bindings.iter().filter(|kb| kb.show) {
             let key = format_binding(&kb.key, kb.modifiers);
-            let entry = (key.clone(), kb.description.to_string());
-            match bindings.iter().position(|(k, _)| *k == key) {
+            let entry = (
+                key.clone(),
+                kb.description.to_string(),
+                KeyEvent::new(kb.key, kb.modifiers),
+            );
+            match bindings.iter().position(|(k, _, _)| *k == key) {
                 Some(i) => {
                     bindings[i] = entry;
                     let mut n = 0;
-                    bindings.retain(|(k, _)| {
+                    bindings.retain(|(k, _, _)| {
                         n += usize::from(*k == key);
                         *k != key || n == 1
                     });
@@ -104,34 +115,51 @@ impl Widget for Footer {
                 None => bindings.push(entry),
             }
         }
-        bindings.push(("Tab".to_string(), "Focus".to_string()));
-        bindings.push(("Ctrl+P".to_string(), "Palette".to_string()));
+        bindings.push((
+            "Tab".to_string(),
+            "Focus".to_string(),
+            KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+        ));
+        bindings.push((
+            "Ctrl+P".to_string(),
+            "Palette".to_string(),
+            KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
+        ));
+        // Only the top screen's Footer takes clicks: a modal covers the rest.
+        let clickable = ctx.rendering_screen.get().is_none()
+            || ctx.rendering_screen.get() == ctx.screen_stack.last().copied();
+        // Textual's FooterKey:hover: $block-hover-background behind the key.
+        let hover_bg = ctx.theme_color_over("block-hover-background", base_style.bg);
+        let pointer = ctx.pointer.get();
 
         // Render each binding as: [key badge] description  [key badge] description ...
         let mut x = area.x + 1;
-        for (key, desc) in &bindings {
+        for (key, desc, event) in &bindings {
             if x >= area.x + area.width {
                 break;
             }
-            // Key badge
             let key_text = format!(" {} ", key);
             let key_len = key_text.chars().count() as u16;
             if x + key_len >= area.x + area.width {
                 break;
             }
-            buf.set_string(x, area.y, &key_text, key_style);
-            x += key_len;
-
-            // Description
             let desc_text = format!(" {} ", desc);
-            let _desc_len = desc_text.chars().count() as u16;
-            let remaining = (area.x + area.width).saturating_sub(x);
+            let remaining = (area.x + area.width).saturating_sub(x + key_len);
             let display: String = desc_text.chars().take(remaining as usize).collect();
-            buf.set_string(x, area.y, &display, desc_style);
-            x += display.chars().count() as u16;
-
-            // Separator space
-            x += 1;
+            let chip = Rect::new(x, area.y, key_len + display.chars().count() as u16, 1);
+            let hovered = pointer
+                .is_some_and(|(px, py)| chip.contains(ratatui::layout::Position::new(px, py)));
+            let (mut ks, mut ds) = (key_style, desc_style);
+            if let (true, Some(bg)) = (hovered && clickable, hover_bg) {
+                ks = ks.bg(bg);
+                ds = ds.bg(bg);
+            }
+            buf.set_string(x, area.y, &key_text, ks);
+            buf.set_string(x + key_len, area.y, &display, ds);
+            if clickable {
+                ctx.footer_keys.borrow_mut().push((chip, *event));
+            }
+            x = chip.right() + 1;
         }
     }
 }

@@ -877,6 +877,9 @@ impl App {
             None => return Ok(()),
         };
 
+        // Footers record their keys as they draw.
+        self.ctx.footer_keys.borrow_mut().clear();
+
         // a. Apply CSS cascade (top screen only; background screens are frozen).
         //    Size first: @media queries are evaluated against it.
         let size = terminal.size()?;
@@ -1250,6 +1253,24 @@ impl App {
             }
             return;
         }
+        // The pointer, for hover styles drawn by widgets (Footer keys).
+        self.ctx.pointer.set(Some((m.column, m.row)));
+
+        // A click on a Footer key presses that key, as Textual's FooterKey.
+        if let MouseEventKind::Down(MouseButton::Left) = m.kind {
+            let key = self
+                .ctx
+                .footer_keys
+                .borrow()
+                .iter()
+                .find(|(r, _)| r.contains(ratatui::layout::Position::new(m.column, m.row)))
+                .map(|(_, k)| *k);
+            if let Some(key) = key {
+                self.handle_key_event(key);
+                return;
+            }
+        }
+
         match m.kind {
             MouseEventKind::Down(MouseButton::Right) => {
                 // Right-click: spawn context menu. Walk parent chain to find items.
