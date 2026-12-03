@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - Text in the terminal's default colour vanished under a modal's dim (it was blended into the dim colour). It now dims from the theme's `$foreground`, as Textual's Screen is `color: $foreground`
 - A modal with `background: transparent` darkened default-colour text on the screen beneath; a transparent background now leaves it untouched
+- A late reply to the startup image query (Kitty's `ESC _ G i=31;OK ESC \`, seen about one launch in twelve on a busy machine) was read as keys and typed `Gi=31;OK` into the focused Input. Kitty graphics replies are now dropped before they reach any widget
 
 ## [0.9.4] - 2026-12-03
 

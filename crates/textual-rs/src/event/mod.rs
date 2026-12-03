@@ -1,5 +1,6 @@
 //! Event system: application events, message passing, key bindings, and timers.
 
+pub(crate) mod apc;
 pub mod dispatch;
 pub mod keybinding;
 pub mod message;

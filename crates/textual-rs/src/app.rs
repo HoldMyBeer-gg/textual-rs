@@ -624,16 +624,20 @@ impl App {
         // Spawn EventStream reader task on LocalSet (does not need Send)
         task::spawn_local(async move {
             let mut stream = EventStream::new();
-            while let Some(Ok(event)) = stream.next().await {
-                let app_event = match event {
-                    Event::Key(k) => Some(AppEvent::Key(k)),
-                    Event::Mouse(m) => Some(AppEvent::Mouse(m)),
-                    Event::Resize(c, r) => Some(AppEvent::Resize(c, r)),
-                    _ => None,
-                };
-                if let Some(e) = app_event {
-                    if tx.send(e).is_err() {
-                        break;
+            // A late reply to the startup image query must not become keys.
+            let mut apc = crate::event::apc::ApcFilter::default();
+            'read: while let Some(Ok(raw)) = stream.next().await {
+                for event in apc.push(raw) {
+                    let app_event = match event {
+                        Event::Key(k) => Some(AppEvent::Key(k)),
+                        Event::Mouse(m) => Some(AppEvent::Mouse(m)),
+                        Event::Resize(c, r) => Some(AppEvent::Resize(c, r)),
+                        _ => None,
+                    };
+                    if let Some(e) = app_event {
+                        if tx.send(e).is_err() {
+                            break 'read;
+                        }
                     }
                 }
             }
