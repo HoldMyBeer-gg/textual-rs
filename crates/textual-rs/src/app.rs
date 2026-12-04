@@ -108,6 +108,8 @@ pub struct App {
     command_registry: crate::command::CommandRegistry,
     /// Set after recomposition — forces full bridge sync on next render pass.
     needs_full_sync: bool,
+    /// The last frame sent to the terminal: a frame equal to it is not sent.
+    last_frame: Option<ratatui::buffer::Buffer>,
     /// Timestamp of last Ctrl+C press for double-tap quit detection.
     last_ctrl_c: Option<std::time::Instant>,
     /// Current theme index in the builtin_themes list (for theme cycling).
@@ -197,6 +199,7 @@ impl App {
             worker_rx: None,
             command_registry: crate::command::CommandRegistry::new(),
             needs_full_sync: false,
+            last_frame: None,
             last_ctrl_c: None,
             theme_index: 0,
             watched_css: Vec::new(),
@@ -235,6 +238,7 @@ impl App {
             worker_rx: None,
             command_registry: crate::command::CommandRegistry::new(),
             needs_full_sync: false,
+            last_frame: None,
             last_ctrl_c: None,
             theme_index: 0,
             watched_css: Vec::new(),
@@ -933,33 +937,45 @@ impl App {
         };
         let ctx_ref = &self.ctx;
         let bridge_ref = &self.bridge;
-        // Synchronized output: terminals that support it (Kitty, Konsole,
-        // WezTerm, iTerm2, foot, tmux 3.4+) show the whole frame at once, so
-        // a picture's erase-then-draw never shows as a black flash. Others
-        // ignore the mode.
-        if self.live_terminal {
-            let _ = crossterm::execute!(
-                std::io::stdout(),
-                crossterm::terminal::BeginSynchronizedUpdate
-            );
-        }
         #[cfg(feature = "images")]
         ctx_ref.frame_images.borrow_mut().clear();
-        let drawn = terminal.draw(|frame| {
+        terminal.autoresize()?;
+        {
+            let mut frame = terminal.get_frame();
             for &sid in &screens_to_render {
                 ctx_ref.rendering_screen.set(Some(sid));
-                render_widget_tree(sid, ctx_ref, bridge_ref, frame);
+                render_widget_tree(sid, ctx_ref, bridge_ref, &mut frame);
             }
             ctx_ref.rendering_screen.set(None);
-            mend_frame_images(ctx_ref, frame);
-        });
-        if self.live_terminal {
-            let _ = crossterm::execute!(
-                std::io::stdout(),
-                crossterm::terminal::EndSynchronizedUpdate
-            );
+            mend_frame_images(ctx_ref, &mut frame);
         }
-        drawn?;
+        // A frame like the last one sends nothing at all, not even an empty
+        // synchronized update: Kitty can blank its pictures for a frame
+        // inside one.
+        if self.last_frame.as_ref() == Some(terminal.current_buffer_mut()) {
+            terminal.swap_buffers();
+        } else {
+            // Synchronized output: terminals that support it (Kitty,
+            // Konsole, WezTerm, iTerm2, foot, tmux 3.4+) show the whole
+            // frame at once, so a picture's erase-then-draw never shows as
+            // a black flash. Others ignore the mode.
+            if self.live_terminal {
+                let _ = crossterm::execute!(
+                    std::io::stdout(),
+                    crossterm::terminal::BeginSynchronizedUpdate
+                );
+            }
+            let drawn = terminal
+                .apply_buffer()
+                .map(|completed| completed.buffer.clone());
+            if self.live_terminal {
+                let _ = crossterm::execute!(
+                    std::io::stdout(),
+                    crossterm::terminal::EndSynchronizedUpdate
+                );
+            }
+            self.last_frame = Some(drawn?);
+        }
 
         // Flush OSC 8 hyperlink overlays to the terminal after the frame is complete.
         // Skipped for TestBackend paths (skip_hyperlink_flush = true) so the

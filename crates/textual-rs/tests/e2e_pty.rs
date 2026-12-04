@@ -463,3 +463,22 @@ fn moving_onto_a_footer_key_draws_its_hover() {
     }
     panic!("no hover look on Quit");
 }
+
+/// A frame with nothing changed sends nothing, not even an empty
+/// synchronized update: an idle app is silent.
+#[test]
+fn an_idle_app_writes_nothing() {
+    let mut term = Term::spawn("footer");
+    term.wait("the footer", |s| s.contains("Quit"));
+    std::thread::sleep(Duration::from_millis(200));
+    let before = term.raw.lock().unwrap().len();
+    std::thread::sleep(Duration::from_millis(1000));
+    let written = term.raw.lock().unwrap()[before..].to_vec();
+    term.send(b"\x11");
+    assert!(
+        written.is_empty(),
+        "{} bytes while idle: {:?}",
+        written.len(),
+        String::from_utf8_lossy(&written[..written.len().min(80)])
+    );
+}
