@@ -35,3 +35,6 @@ tmp/
 
 # Local Claude instructions
 CLAUDE.md
+
+# Agent worktrees
+.clone/
