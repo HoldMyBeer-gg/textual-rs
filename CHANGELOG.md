@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-03
+
+### Changed
+- A frame identical to the last one sends nothing: an idle app writes no bytes. Every tick sent an empty synchronized update before (about 30 a second), and Kitty could blank its pictures for a frame inside one
+
 ## [0.10.5] - 2026-12-03
 
 ### Fixed
