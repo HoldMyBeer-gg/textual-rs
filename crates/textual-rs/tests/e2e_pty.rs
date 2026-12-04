@@ -140,6 +140,24 @@ static SHOWN_QUIT: &[KeyBinding] = &[KeyBinding {
     show: true,
 }];
 
+/// Shows how long the app has run, in tenths of a second. Only the
+/// render loop's own tick redraws it: nothing asks for a redraw.
+struct Clock(Instant);
+impl Widget for Clock {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        let tenths = self.0.elapsed().as_millis() / 100;
+        buf.set_string(
+            area.x,
+            area.y,
+            format!("T{tenths}"),
+            ratatui::style::Style::default(),
+        );
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Clock"
+    }
+}
+
 /// Runs the app named by `TEXTUAL_E2E`; a no-op in a normal test run.
 #[test]
 fn child() {
@@ -156,6 +174,7 @@ fn child() {
         "footer" => App::new(|| Box::new(WithFooter))
             .with_css("Footer { dock: bottom; height: 1; }")
             .with_priority_bindings(SHOWN_QUIT),
+        "clock" => App::new(|| Box::new(Clock(Instant::now()))),
         other => panic!("unknown scenario {other}"),
     };
     app.run().expect("app failed");
@@ -314,11 +333,9 @@ fn copy_writes_osc_52_to_the_terminal() {
 
 /// A click on a Footer key presses it: the mouse report a terminal sends
 /// for a left click on "Quit" ends the app.
-#[test]
-fn clicking_the_footers_quit_key_quits() {
-    let mut term = Term::spawn("footer");
-    term.wait("the footer", |s| s.contains("Quit"));
-    let (row, col) = {
+/// Row and column (0-based) where `text` starts on screen.
+fn find_text(term: &Term, text: &str) -> (u16, u16) {
+    {
         let parser = term.screen.lock().unwrap();
         let screen = parser.screen();
         let (rows, cols) = screen.size();
@@ -332,10 +349,17 @@ fn clicking_the_footers_quit_key_quits() {
                     })
                     .map(|s| if s.is_empty() { " ".to_string() } else { s })
                     .collect();
-                line.find("Quit").map(|c| (r, c as u16))
+                line.find(text).map(|c| (r, c as u16))
             })
             .unwrap()
-    };
+    }
+}
+
+#[test]
+fn clicking_the_footers_quit_key_quits() {
+    let mut term = Term::spawn("footer");
+    term.wait("the footer", |s| s.contains("Quit"));
+    let (row, col) = find_text(&term, "Quit");
     // SGR mouse report, 1-based: press then release.
     let press = format!("\x1b[<0;{};{}M", col + 1, row + 1);
     let release = format!("\x1b[<0;{};{}m", col + 1, row + 1);
@@ -349,4 +373,93 @@ fn clicking_the_footers_quit_key_quits() {
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("still running after the click; screen:\n{}", term.text());
+}
+
+/// Sweep the pointer over the screen for `span`, one SGR motion report
+/// every 5 ms, as a terminal does while the mouse moves.
+fn sweep(term: &mut Term, span: Duration) -> usize {
+    let start = Instant::now();
+    let mut sent = 0;
+    while start.elapsed() < span {
+        let col = 1 + sent % 40;
+        let row = 1 + (sent / 40) % 12;
+        term.send(format!("\x1b[<35;{col};{row}M").as_bytes());
+        sent += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    sent
+}
+
+fn frames(term: &Term) -> usize {
+    let begin: &[u8] = b"\x1b[?2026h";
+    term.raw
+        .lock()
+        .unwrap()
+        .windows(begin.len())
+        .filter(|w| *w == begin)
+        .count()
+}
+
+/// A mouse move that changes nothing on screen draws no frame: every frame
+/// rewrites what changed, and with pictures that can show as flicker.
+#[test]
+fn mouse_motion_alone_does_not_draw_frames() {
+    let mut term = Term::spawn("clock");
+    term.wait("the clock", |s| s.contains('T'));
+    let before = frames(&term);
+    let moves = sweep(&mut term, Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(100));
+    let drawn = frames(&term) - before;
+    term.send(b"\x11");
+    // The 30 fps tick draws about 50 frames in that time.
+    assert!(drawn < moves / 2, "{drawn} frames for {moves} mouse moves");
+}
+
+/// The render tick keeps going while the mouse moves: the clock advances.
+#[test]
+fn render_tick_runs_while_the_mouse_moves() {
+    let mut term = Term::spawn("clock");
+    term.wait("the clock", |s| s.contains('T'));
+    let shown = |term: &Term| -> u64 {
+        let text = term.text();
+        let t = text.trim_start_matches(|c: char| c != 'T');
+        t[1..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap()
+    };
+    let first = shown(&term);
+    sweep(&mut term, Duration::from_millis(1000));
+    let last = shown(&term);
+    term.send(b"\x11");
+    assert!(last >= first + 5, "clock went from T{first} to T{last}");
+}
+
+/// Moving onto a Footer key still draws its hover look.
+#[test]
+fn moving_onto_a_footer_key_draws_its_hover() {
+    let mut term = Term::spawn("footer");
+    term.wait("the footer", |s| s.contains("Quit"));
+    let (row, col) = find_text(&term, "Quit");
+    let bg = |term: &Term| {
+        term.screen
+            .lock()
+            .unwrap()
+            .screen()
+            .cell(row, col)
+            .map(|c| c.bgcolor())
+    };
+    let before = bg(&term);
+    term.send(format!("\x1b[<35;{};{}M", col + 1, row + 1).as_bytes());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if bg(&term) != before {
+            term.send(b"\x11");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no hover look on Quit");
 }

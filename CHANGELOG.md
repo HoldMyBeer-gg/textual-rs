@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-03
+
+### Fixed
+- Moving the mouse no longer draws a frame per motion report: a move that changes neither the hovered widget nor the Footer key under the pointer draws nothing. Every frame rewrote a Kitty picture's first cell after each new picture, and drawing at mouse rate (about 140 frames a second) showed as flicker on animated pictures
+- The 30 fps render tick keeps running while the mouse moves; it restarted on every event before, so a stream of motion reports stopped it
+
 ## [0.10.4] - 2026-12-03
 
 ### Fixed
