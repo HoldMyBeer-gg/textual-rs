@@ -64,7 +64,7 @@ impl Tabs {
                 x += separator.len() as f64;
             }
             x += 1.0; // leading space
-            x += label.chars().count() as f64;
+            x += shown(label).count() as f64;
             x += 1.0; // trailing space
         }
         x
@@ -201,7 +201,7 @@ impl Widget for Tabs {
                 base_style.fg(ratatui::style::Color::Rgb(140, 140, 160))
             };
 
-            for ch in label.chars() {
+            for ch in shown(label) {
                 if x >= area.x + area.width {
                     break;
                 }
@@ -218,6 +218,12 @@ impl Widget for Tabs {
     }
 }
 
+/// A label's characters as drawn: control characters never reach the
+/// terminal (an ESC in a label would start an escape sequence).
+fn shown(label: &str) -> impl Iterator<Item = char> + '_ {
+    label.chars().filter(|c| !c.is_control())
+}
+
 /// The cells of the active tab, padding included, in a bar laid out as
 /// ` a | b | c `: Textual's focused Tabs puts the block cursor there.
 fn active_tab_area(labels: &[String], active: usize, area: Rect) -> Option<Rect> {
@@ -226,7 +232,7 @@ fn active_tab_area(labels: &[String], active: usize, area: Rect) -> Option<Rect>
         if i > 0 {
             x += 3;
         }
-        let width = label.chars().count() as u16 + 2;
+        let width = shown(label).count() as u16 + 2;
         if i == active {
             let right = (x + width).min(area.right());
             return (x < right).then(|| Rect::new(x, area.y, right - x, 1.min(area.height)));
@@ -321,7 +327,7 @@ impl Widget for TabBar {
                     }
                     let start = x;
                     x += 1; // leading space
-                    x += label.chars().count() as u16;
+                    x += shown(label).count() as u16;
                     x += 1; // trailing space
                     if local_col >= start && local_col < x {
                         self.switch_to(i, ctx);
@@ -383,7 +389,7 @@ impl Widget for TabBar {
             } else {
                 base_style.fg(ratatui::style::Color::Rgb(140, 140, 160))
             };
-            for ch in label.chars() {
+            for ch in shown(label) {
                 if x >= area.x + area.width {
                     break;
                 }
