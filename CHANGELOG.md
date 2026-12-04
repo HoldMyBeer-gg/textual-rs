@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.8] - 2026-12-04
+
 ### Security
 - Control characters in a hyperlink's URL or label, or in a Tabs, TabBar or TabbedContent label, no longer reach the terminal. An ESC there could end the OSC 8 sequence or start an escape sequence of the text's choosing. Everything else draws through ratatui's `set_string`, which already drops them
 

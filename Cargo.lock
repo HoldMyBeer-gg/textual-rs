@@ -2536,7 +2536,7 @@ dependencies = [
 
 [[package]]
 name = "textual-rs"
-version = "0.10.7"
+version = "0.10.8"
 dependencies = [
  "any_spawner",
  "anyhow",
@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "textual-rs-macros"
-version = "0.10.7"
+version = "0.10.8"
 dependencies = [
  "proc-macro2",
  "quote",
