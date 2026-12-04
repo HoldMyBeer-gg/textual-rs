@@ -952,7 +952,17 @@ impl App {
         // A frame like the last one sends nothing at all, not even an empty
         // synchronized update: Kitty can blank its pictures for a frame
         // inside one.
-        if self.last_frame.as_ref() == Some(terminal.current_buffer_mut()) {
+        // Kitty pictures go to the terminal ahead of the cells, not inside
+        // the first one: the next frame then has nothing to take back out.
+        #[cfg(feature = "images")]
+        let transmits = if self.live_terminal {
+            crate::image::take_kitty_transmits(terminal.current_buffer_mut())
+        } else {
+            String::new()
+        };
+        #[cfg(not(feature = "images"))]
+        let transmits = String::new();
+        if transmits.is_empty() && self.last_frame.as_ref() == Some(terminal.current_buffer_mut()) {
             terminal.swap_buffers();
         } else {
             // Synchronized output: terminals that support it (Kitty,
@@ -964,6 +974,12 @@ impl App {
                     std::io::stdout(),
                     crossterm::terminal::BeginSynchronizedUpdate
                 );
+            }
+            if !transmits.is_empty() {
+                use std::io::Write;
+                let mut out = std::io::stdout();
+                let _ = out.write_all(transmits.as_bytes());
+                let _ = out.flush();
             }
             let drawn = terminal
                 .apply_buffer()

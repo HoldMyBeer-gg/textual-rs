@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- A new Kitty picture costs one synchronized update, not two: its transmit is written to the terminal ahead of the frame's cells instead of inside the first placeholder cell, so the next frame has nothing to take back out. Kitty 0.51.1 can blank its pictures for a frame when an update lands while the pointer moves (kitty#11003)
+
 ## [0.10.6] - 2026-12-03
 
 ### Changed
