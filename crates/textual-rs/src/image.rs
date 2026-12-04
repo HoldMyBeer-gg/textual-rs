@@ -804,6 +804,28 @@ const KITTY_DIACRITICS: [char; 297] = [
 /// Default frame cap for a protocol. Sixel and iTerm2 resend the whole
 /// picture every frame and tmux drains them slowly, so they get the lowest
 /// caps; Kitty frames are compressed. Half blocks are ordinary cells.
+/// Take every Kitty transmit out of the frame's cells, in screen order, so
+/// it can be written to the terminal ahead of them. A cell keeps only its
+/// placeholder, which reads the same on the next frame: the transmit costs
+/// no second update to take it away again.
+#[cfg(feature = "images")]
+pub(crate) fn take_kitty_transmits(buf: &mut ratatui::buffer::Buffer) -> String {
+    let mut transmits = String::new();
+    for cell in buf.content.iter_mut() {
+        let symbol = cell.symbol();
+        let Some(at) = symbol.find(KITTY_PLACEHOLDER) else {
+            continue;
+        };
+        if at == 0 {
+            continue;
+        }
+        transmits.push_str(&symbol[..at]);
+        let rest = symbol[at..].to_string();
+        cell.set_symbol(&rest);
+    }
+    transmits
+}
+
 #[cfg(feature = "images")]
 pub(crate) fn default_max_fps(
     protocol: ratatui_image::picker::ProtocolType,

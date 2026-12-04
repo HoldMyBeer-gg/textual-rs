@@ -158,6 +158,32 @@ impl Widget for Clock {
     }
 }
 
+/// A picture that changes ten times a second, as witt's banner does:
+/// only the picture changes, never its cells.
+#[cfg(feature = "images")]
+struct Movie {
+    image: textual_rs::Image,
+    born: Instant,
+    shown: std::cell::Cell<u128>,
+}
+#[cfg(feature = "images")]
+impl Widget for Movie {
+    fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
+        let step = self.born.elapsed().as_millis() / 100;
+        if self.shown.replace(step) != step {
+            let shade = (step * 40 % 256) as u8;
+            self.image.set_rgba(8, 8, vec![shade; 8 * 8 * 4]);
+        }
+        self.image.render(ctx, area, buf);
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Movie"
+    }
+    fn on_mount(&self, id: textual_rs::WidgetId) {
+        self.image.on_mount(id);
+    }
+}
+
 /// Runs the app named by `TEXTUAL_E2E`; a no-op in a normal test run.
 #[test]
 fn child() {
@@ -175,6 +201,15 @@ fn child() {
             .with_css("Footer { dock: bottom; height: 1; }")
             .with_priority_bindings(SHOWN_QUIT),
         "clock" => App::new(|| Box::new(Clock(Instant::now()))),
+        #[cfg(feature = "images")]
+        "movie" => App::new(|| {
+            Box::new(Movie {
+                image: textual_rs::Image::from_rgba(8, 8, vec![0; 8 * 8 * 4]),
+                born: Instant::now(),
+                shown: std::cell::Cell::new(u128::MAX),
+            })
+        })
+        .with_css("Movie { width: 8; height: 4; }"),
         other => panic!("unknown scenario {other}"),
     };
     app.run().expect("app failed");
@@ -194,6 +229,10 @@ struct Term {
 
 impl Term {
     fn spawn(scenario: &str) -> Term {
+        Term::spawn_with(scenario, "halfblocks")
+    }
+
+    fn spawn_with(scenario: &str, protocol: &str) -> Term {
         let pty = native_pty_system()
             .openpty(PtySize {
                 rows: 12,
@@ -205,7 +244,7 @@ impl Term {
         let mut cmd = CommandBuilder::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", "child", "--nocapture", "--test-threads=1"]);
         cmd.env(SCENARIO, scenario);
-        cmd.env(textual_rs::image::PROTOCOL_ENV, "halfblocks");
+        cmd.env(textual_rs::image::PROTOCOL_ENV, protocol);
         cmd.env("TERM", "xterm-256color");
         let child = pty.slave.spawn_command(cmd).expect("spawn");
         drop(pty.slave);
@@ -481,4 +520,32 @@ fn an_idle_app_writes_nothing() {
         written.len(),
         String::from_utf8_lossy(&written[..written.len().min(80)])
     );
+}
+
+/// A new Kitty picture costs one synchronized update: the transmit goes out
+/// with its frame, and the frame after it has nothing left to change.
+#[cfg(feature = "images")]
+#[test]
+fn a_new_kitty_picture_is_one_update() {
+    let mut term = Term::spawn_with("movie", "kitty");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let transmit: &[u8] = b"a=T";
+    let count = |term: &Term, what: &[u8]| {
+        term.raw
+            .lock()
+            .unwrap()
+            .windows(what.len())
+            .filter(|w| *w == what)
+            .count()
+    };
+    while count(&term, transmit) == 0 {
+        assert!(Instant::now() < deadline, "no picture sent");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (frames0, sent0) = (frames(&term), count(&term, transmit));
+    std::thread::sleep(Duration::from_millis(2000));
+    let (drawn, sent) = (frames(&term) - frames0, count(&term, transmit) - sent0);
+    term.send(b"\x11");
+    assert!(sent >= 10, "only {sent} pictures sent");
+    assert!(drawn <= sent + 1, "{drawn} updates for {sent} pictures");
 }
