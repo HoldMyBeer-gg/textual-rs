@@ -726,13 +726,20 @@ impl App {
         let mut css_poll = tokio::time::interval(std::time::Duration::from_secs(2));
         css_poll.tick().await; // consume the immediate first tick
 
+        // The render tick keeps its own schedule: a sleep made afresh each
+        // pass would restart on every event, and a stream of mouse moves
+        // would stop it.
+        let mut render_tick = tokio::time::interval(std::time::Duration::from_millis(33));
+        render_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        render_tick.tick().await; // the first tick is immediate
+
         // Main event loop — select! between app events, worker results, and CSS poll
         loop {
             tokio::select! {
                 // Render tick — drives animations and CSS hot-reload checks.
                 // 30fps is sufficient for smooth tweens while keeping CPU usage low.
                 // ratatui's diff engine means unchanged frames have near-zero terminal I/O.
-                _ = tokio::time::sleep(std::time::Duration::from_millis(33)) => {
+                _ = render_tick.tick() => {
                     self.full_render_pass(&mut terminal)?;
                 }
 
@@ -782,12 +789,15 @@ impl App {
                         }
 
                         Ok(AppEvent::Mouse(m)) => {
-                            // The same path TestApp drives.
-                            self.handle_mouse_event(m);
-                            self.drain_message_queue();
-                            self.drain_mouse_capture_changes();
-                            self.process_deferred_screens();
-                            self.full_render_pass(&mut terminal)?;
+                            // The same path TestApp drives. A move that
+                            // changes nothing draws no frame: the tick
+                            // still draws whatever else changed.
+                            if self.handle_mouse_event(m) {
+                                self.drain_message_queue();
+                                self.drain_mouse_capture_changes();
+                                self.process_deferred_screens();
+                                self.full_render_pass(&mut terminal)?;
+                            }
                         }
 
                         Ok(AppEvent::Resize(_, _)) => {
@@ -1226,17 +1236,19 @@ impl App {
     }
 
     /// Handle a mouse event: hit-test and dispatch to target widget.
-    pub fn handle_mouse_event(&mut self, m: crossterm::event::MouseEvent) {
+    /// Returns false when the event cannot have changed the screen (a move
+    /// within the same widget and Footer key), so no frame need be drawn.
+    pub fn handle_mouse_event(&mut self, m: crossterm::event::MouseEvent) -> bool {
         use crossterm::event::{MouseButton, MouseEventKind};
 
         // Shift+mouse bypasses capture -- native text selection passthrough.
         if m.modifiers.contains(KeyModifiers::SHIFT) {
-            return;
+            return false;
         }
 
         // If mouse capture is disabled via stack, skip all mouse handling.
         if !self.ctx.mouse_capture_stack.is_enabled() {
-            return;
+            return false;
         }
 
         // If an overlay is active, route events to it first
@@ -1251,10 +1263,21 @@ impl App {
                 self.ctx.pending_overlay_dismiss.set(false);
                 *self.ctx.active_overlay.borrow_mut() = None;
             }
-            return;
+            return true;
         }
         // The pointer, for hover styles drawn by widgets (Footer keys).
+        let footer_key_at = |ctx: &AppContext, at: Option<(u16, u16)>| {
+            at.and_then(|(x, y)| {
+                ctx.footer_keys
+                    .borrow()
+                    .iter()
+                    .position(|(r, _)| r.contains(ratatui::layout::Position::new(x, y)))
+            })
+        };
+        let footer_key_before = footer_key_at(&self.ctx, self.ctx.pointer.get());
         self.ctx.pointer.set(Some((m.column, m.row)));
+        let footer_key_changed =
+            footer_key_at(&self.ctx, Some((m.column, m.row))) != footer_key_before;
 
         // A click on a Footer key presses that key, as Textual's FooterKey.
         if let MouseEventKind::Down(MouseButton::Left) = m.kind {
@@ -1267,7 +1290,7 @@ impl App {
                 .map(|(_, k)| *k);
             if let Some(key) = key {
                 self.handle_key_event(key);
-                return;
+                return true;
             }
         }
 
@@ -1330,10 +1353,12 @@ impl App {
                 }
             }
             MouseEventKind::Moved => {
+                let mut hover_changed = false;
                 if let Some(ref hit_map) = self.hit_map {
                     let new_hover = hit_map.hit_test(m.column, m.row);
                     let old_hover = self.ctx.hovered_widget;
                     if new_hover != old_hover {
+                        hover_changed = true;
                         if let Some(old_id) = old_hover {
                             if let Some(pcs) = self.ctx.pseudo_classes.get_mut(old_id) {
                                 pcs.remove(&crate::css::types::PseudoClass::Hover);
@@ -1347,9 +1372,11 @@ impl App {
                         self.ctx.hovered_widget = new_hover;
                     }
                 }
+                return hover_changed || footer_key_changed;
             }
             _ => {}
         }
+        true
     }
 
     /// Drain pending screen pushes and pops scheduled by widgets via
