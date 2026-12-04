@@ -109,15 +109,22 @@ pub fn flush_frame_hyperlinks(writer: &mut impl Write) -> std::io::Result<()> {
         // Apply the stored style so the overprint is visually identical.
         write_style(writer, link.style)?;
         // Emit OSC 8 open + label + OSC 8 close.
+        // Control characters in either would end the sequence early and
+        // start one of their own.
         write!(
             writer,
             "\x1b]8;;{}\x1b\\{}\x1b]8;;\x1b\\",
-            link.url, link.label
+            without_controls(&link.url),
+            without_controls(&link.label)
         )?;
     }
     // Reset SGR and restore saved cursor (position + visibility).
     writer.write_all(b"\x1b[0m\x1b8")?;
     writer.flush()
+}
+
+fn without_controls(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// Convenience wrapper: flush directly to `stdout`.
