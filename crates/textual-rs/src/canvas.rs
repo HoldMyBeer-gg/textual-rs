@@ -75,7 +75,9 @@ fn lerp_u8(a: u8, b: u8, t: f64) -> u8 {
     (a as f64 + (b as f64 - a as f64) * t).round() as u8
 }
 
-fn color_to_rgb(c: Color) -> (u8, u8, u8) {
+/// A colour's RGB value: its own, or for one of the terminal's named colours
+/// the usual one (the terminal may show another).
+pub(crate) fn color_to_rgb(c: Color) -> (u8, u8, u8) {
     match c {
         Color::Rgb(r, g, b) => (r, g, b),
         Color::Black => (0, 0, 0),

@@ -118,18 +118,23 @@ impl Widget for Label {
             let max_chars = area.width as usize;
             let truncated: String = text.chars().take(max_chars).collect();
 
-            let text_align = self
-                .own_id
-                .get()
-                .and_then(|id| ctx.computed_styles.get(id))
+            let computed = self.own_id.get().and_then(|id| ctx.computed_styles.get(id));
+            let text_align = computed
                 .map(|cs| cs.text_align)
                 .unwrap_or(crate::css::types::TextAlign::Left);
             let display = align_text(&truncated, max_chars, text_align);
 
-            let style = buf
+            // Colours come from the cell, as the background was painted; the
+            // stylesheet's text-style (bold, underline, ...) goes on top.
+            let mut style = buf
                 .cell((area.x, area.y))
                 .map(|c| c.style())
                 .unwrap_or_default();
+            if let Some(text_style) = computed.and_then(|cs| cs.text_style) {
+                style = style
+                    .add_modifier(text_style.on)
+                    .remove_modifier(text_style.off);
+            }
             buf.set_string(area.x, area.y, &display, style);
         } else {
             render_linked_line(buf, area.x, area.y, &self.spans, area.width);

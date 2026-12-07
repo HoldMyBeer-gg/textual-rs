@@ -537,11 +537,9 @@ impl Widget for Tree {
                     guide.push_str("▶ ");
                 }
             }
-            guide.push_str(&entry.label);
-
-            // Split guide chars from label for separate styling
-            let guide_len = guide.len() - entry.label.len();
-            let guide_part: String = guide.chars().take(guide_len.min(content_width)).collect();
+            // The guide is cut to the width in characters, not bytes: its
+            // line-drawing characters are three bytes each.
+            let guide_part: String = guide.chars().take(content_width).collect();
             let label_part: String = entry
                 .label
                 .chars()
