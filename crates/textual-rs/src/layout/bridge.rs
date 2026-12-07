@@ -18,7 +18,7 @@ use taffy::{NodeId, TaffyTree};
 /// - `sync_dirty_subtree`: only re-syncs widgets where `ctx.dirty[id] == true`
 pub struct TaffyBridge {
     /// The underlying Taffy layout tree
-    tree: TaffyTree<()>,
+    tree: TaffyTree<WidgetId>,
     /// Maps WidgetId → Taffy NodeId
     node_map: HashMap<WidgetId, NodeId>,
     /// Maps WidgetId → computed screen Rect (output of last `compute_layout`)
@@ -96,20 +96,6 @@ impl TaffyBridge {
                     style.align_self = Some(taffy::style::AlignSelf::FlexStart);
                 }
             }
-            // height: auto on a widget that knows its content height: that
-            // height, plus padding and border, as in Textual.
-            let content = ctx.arena.get(id).and_then(|w| w.content_height());
-            if let (TcssDimension::Auto, Some(h), None) = (cs.height, content, &cs.dock) {
-                let [top, _, bottom, _] = cs.edges().map(|e| {
-                    if e.style == BorderStyle::None {
-                        0.0
-                    } else {
-                        1.0
-                    }
-                });
-                let height = f32::from(h) + cs.padding.top + cs.padding.bottom + top + bottom;
-                style.size.height = taffy::style::Dimension::length(height);
-            }
             style
         } else {
             Default::default()
@@ -122,7 +108,7 @@ impl TaffyBridge {
             existing
         } else {
             // Create a new leaf node (children wired below)
-            let nid = self.tree.new_leaf(style).unwrap();
+            let nid = self.tree.new_leaf_with_context(style, id).unwrap();
             self.node_map.insert(id, nid);
             nid
         };
@@ -172,7 +158,24 @@ impl TaffyBridge {
             height: AvailableSpace::Definite(rows as f32),
         };
 
-        self.tree.compute_layout(root, available_space).unwrap();
+        // A leaf whose widget knows its content height (height: auto) is
+        // measured for the width it gets, so wrapped text can grow it.
+        self.tree
+            .compute_layout_with_measure(root, available_space, |known, available, _, wid, _| {
+                let widget = wid.and_then(|wid| ctx.arena.get(*wid));
+                let width = known.width.unwrap_or(match available.width {
+                    AvailableSpace::Definite(w) => w,
+                    _ => 0.0,
+                });
+                match widget.and_then(|w| w.content_height(width.max(0.0) as u16)) {
+                    Some(h) => Size {
+                        width: known.width.unwrap_or(0.0),
+                        height: known.height.unwrap_or(f32::from(h)),
+                    },
+                    None => Size::ZERO,
+                }
+            })
+            .unwrap();
 
         // Update layout cache with absolute positions (Taffy positions are parent-relative).
         // Only remove entries for widgets in this screen's subtree before repopulating —

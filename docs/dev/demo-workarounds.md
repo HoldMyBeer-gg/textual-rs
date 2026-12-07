@@ -8,7 +8,7 @@ textual-rs bugs found while rebuilding the demos on 2026-12-07 (deck). Each one 
 
 3. Fixed: DataTable, Tree and ListView report a content height, which height: auto uses, and a Tree asks for a new layout when a node opens or closes. The demo's height rules are gone.
 
-4. Markdown collapses the same way (it showed its heading and one line), does not wrap long lines, and prints inline-code backticks literally. Workarounds to delete: "Markdown { flex-grow: 1; }" in demo.tcss, and the ABOUT text in demo.rs, which was cut to short lines with no backticks.
+4. Fixed: Markdown wraps at its width, takes the height of its wrapped text, and draws inline code without backticks. The demo's Markdown rule is gone and its ABOUT text has long lines and inline code again.
 
 Seen but not worked around:
 

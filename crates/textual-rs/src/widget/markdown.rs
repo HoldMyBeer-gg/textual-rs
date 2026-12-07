@@ -4,6 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use std::cell::RefCell;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::context::AppContext;
 use super::Widget;
@@ -27,6 +28,26 @@ struct RenderedLine {
     /// and for lines that contain hyperlinks or mixed inline styles.
     /// When present, `text` and `style` are ignored in favour of these spans.
     spans: Option<Vec<StyledSpan>>,
+    /// Whether the line wraps at the widget's width. Code and rules don't:
+    /// they are cut off, as in Textual.
+    wrap: bool,
+    /// How much further in than `indent` the rows after the first sit, so
+    /// a wrapped list item lines up under its text, not its bullet.
+    hang: u16,
+}
+
+impl RenderedLine {
+    /// The line as spans, whether it was built from spans or plain text.
+    fn as_spans(&self) -> Vec<StyledSpan> {
+        match &self.spans {
+            Some(spans) => spans.clone(),
+            None => vec![StyledSpan {
+                text: self.text.clone(),
+                style: self.style,
+                url: None,
+            }],
+        }
+    }
 }
 
 /// Parser state extracted into a struct to work around rustc 1.94 ICE
@@ -46,6 +67,8 @@ struct MdParseState {
     /// Inline spans accumulated for the current line (used when the line
     /// contains links or other multi-style segments).
     current_spans: Vec<StyledSpan>,
+    /// The width of the current list item's bullet or number.
+    current_hang: u16,
 }
 
 impl MdParseState {
@@ -62,6 +85,7 @@ impl MdParseState {
             code_block_lang: String::new(),
             link_url: String::new(),
             current_spans: Vec::new(),
+            current_hang: 0,
         }
     }
 
@@ -83,6 +107,8 @@ impl MdParseState {
                 style: self.current_style,
                 indent: self.current_indent,
                 spans: Some(spans),
+                wrap: !self.in_code_block,
+                hang: self.current_hang,
             });
         } else if !self.current_text.is_empty() {
             self.lines.push(RenderedLine {
@@ -90,6 +116,8 @@ impl MdParseState {
                 style: self.current_style,
                 indent: self.current_indent,
                 spans: None,
+                wrap: !self.in_code_block,
+                hang: self.current_hang,
             });
         }
     }
@@ -100,6 +128,8 @@ impl MdParseState {
             style: Style::default(),
             indent: 0,
             spans: None,
+            wrap: true,
+            hang: 0,
         });
     }
 
@@ -201,10 +231,12 @@ impl MdParseState {
                     "  • ".to_string()
                 };
                 self.current_text.push_str(&prefix);
+                self.current_hang = prefix.width() as u16;
                 self.current_indent = 0;
             }
             Event::End(TagEnd::Item) => {
                 self.flush_current();
+                self.current_hang = 0;
                 if let Some(counter) = self.list_item_counter.last_mut() {
                     *counter += 1;
                 }
@@ -258,6 +290,8 @@ impl MdParseState {
                             style: self.current_style,
                             indent: self.current_indent,
                             spans: if spans.is_empty() { None } else { Some(spans) },
+                            wrap: false,
+                            hang: 0,
                         });
                     }
                 } else {
@@ -265,10 +299,21 @@ impl MdParseState {
                 }
             }
 
+            // Inline code: its own span in the code style, no backticks.
             Event::Code(code) => {
-                self.current_text.push('`');
-                self.current_text.push_str(&code);
-                self.current_text.push('`');
+                let url = (!self.link_url.is_empty()).then(|| self.link_url.clone());
+                if !self.current_text.is_empty() {
+                    self.current_spans.push(StyledSpan {
+                        text: std::mem::take(&mut self.current_text),
+                        style: self.current_style,
+                        url: url.clone(),
+                    });
+                }
+                self.current_spans.push(StyledSpan {
+                    text: code.to_string(),
+                    style: self.current_style.patch(inline_code_style()),
+                    url,
+                });
             }
 
             Event::SoftBreak => {
@@ -284,6 +329,8 @@ impl MdParseState {
                     style: Style::default().fg(Color::Rgb(74, 74, 90)),
                     indent: 0,
                     spans: None,
+                    wrap: false,
+                    hang: 0,
                 });
             }
 
@@ -292,6 +339,177 @@ impl MdParseState {
             _ => {}
         }
     }
+}
+
+/// Inline code, on the code blocks' background.
+fn inline_code_style() -> Style {
+    Style::default()
+        .fg(Color::Rgb(180, 180, 200))
+        .bg(Color::Rgb(20, 20, 30))
+}
+
+/// One row on screen: its indent and its spans, already cut to fit.
+struct Row {
+    indent: u16,
+    spans: Vec<StyledSpan>,
+}
+
+/// Lay `lines` out at `width` cells: a line that wraps is broken between
+/// words (a word longer than the row is broken anywhere), others are cut.
+fn layout_rows(lines: &[RenderedLine], width: u16) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for line in lines {
+        let indent = line.indent.min(width.saturating_sub(1));
+        let available = usize::from(width.saturating_sub(indent));
+        let spans = line.as_spans();
+        if !line.wrap || available == 0 {
+            rows.push(Row {
+                indent,
+                spans: cut(&spans, available),
+            });
+            continue;
+        }
+        let start = rows.len();
+        // Rows after the first hang under the text.
+        let rest = (line.indent + line.hang).min(width.saturating_sub(1));
+        let mut indent = indent;
+        let mut available = available;
+        let mut next_row = |rows: &mut Vec<Row>, spans: Vec<StyledSpan>| {
+            rows.push(Row { indent, spans });
+            indent = rest;
+            usize::from(width.saturating_sub(rest))
+        };
+        let mut row: Vec<StyledSpan> = Vec::new();
+        let mut used = 0;
+        for token in tokens(&spans) {
+            let blank = token.text.chars().all(char::is_whitespace);
+            let w = token.text.width();
+            if used + w <= available {
+                if !(blank && used == 0 && rows.len() > start) {
+                    used += w;
+                    push_merged(&mut row, token);
+                }
+                continue;
+            }
+            if blank {
+                // Spaces at a break are dropped.
+                available = next_row(&mut rows, trim_end(std::mem::take(&mut row)));
+                used = 0;
+                continue;
+            }
+            if used > 0 {
+                available = next_row(&mut rows, trim_end(std::mem::take(&mut row)));
+                used = 0;
+            }
+            // A word wider than the row: break it wherever it must.
+            let mut piece = String::new();
+            for ch in token.text.chars() {
+                let cw = ch.width().unwrap_or(0);
+                if used + cw > available && used > 0 {
+                    push_merged(
+                        &mut row,
+                        StyledSpan {
+                            text: std::mem::take(&mut piece),
+                            ..token.clone()
+                        },
+                    );
+                    available = next_row(&mut rows, std::mem::take(&mut row));
+                    used = 0;
+                }
+                piece.push(ch);
+                used += cw;
+            }
+            push_merged(
+                &mut row,
+                StyledSpan {
+                    text: piece,
+                    ..token
+                },
+            );
+        }
+        if !row.is_empty() || rows.len() == start {
+            next_row(&mut rows, trim_end(row));
+        }
+    }
+    rows
+}
+
+/// Split spans into words and runs of spaces, each keeping its span's look.
+fn tokens(spans: &[StyledSpan]) -> Vec<StyledSpan> {
+    let mut out = Vec::new();
+    for span in spans {
+        let mut current = String::new();
+        let mut in_space = None;
+        for ch in span.text.chars() {
+            let space = ch.is_whitespace();
+            if in_space.is_some_and(|s| s != space) {
+                out.push(StyledSpan {
+                    text: std::mem::take(&mut current),
+                    ..span.clone()
+                });
+            }
+            in_space = Some(space);
+            current.push(ch);
+        }
+        if !current.is_empty() {
+            out.push(StyledSpan {
+                text: current,
+                ..span.clone()
+            });
+        }
+    }
+    out
+}
+
+/// Append `token` to `row`, joining it to the last span if they look alike,
+/// so a link stays one link.
+fn push_merged(row: &mut Vec<StyledSpan>, token: StyledSpan) {
+    match row.last_mut() {
+        Some(last) if last.style == token.style && last.url == token.url => {
+            last.text.push_str(&token.text)
+        }
+        _ => row.push(token),
+    }
+}
+
+/// Drop trailing spaces from a row.
+fn trim_end(mut row: Vec<StyledSpan>) -> Vec<StyledSpan> {
+    while let Some(last) = row.last_mut() {
+        let trimmed = last.text.trim_end().len();
+        last.text.truncate(trimmed);
+        if !last.text.is_empty() {
+            break;
+        }
+        row.pop();
+    }
+    row
+}
+
+/// The spans cut to `available` cells.
+fn cut(spans: &[StyledSpan], available: usize) -> Vec<StyledSpan> {
+    let mut out = Vec::new();
+    let mut used = 0;
+    for span in spans {
+        let mut text = String::new();
+        for ch in span.text.chars() {
+            let cw = ch.width().unwrap_or(0);
+            if used + cw > available {
+                break;
+            }
+            text.push(ch);
+            used += cw;
+        }
+        if !text.is_empty() {
+            out.push(StyledSpan {
+                text,
+                ..span.clone()
+            });
+        }
+        if used >= available {
+            break;
+        }
+    }
+    out
 }
 
 /// Simple syntax highlighting for code blocks.
@@ -537,6 +755,14 @@ impl Markdown {
             state.flush_current();
         }
 
+        // The blank after the last block is a gap before nothing.
+        while state
+            .lines
+            .last()
+            .is_some_and(|l| l.text.is_empty() && l.spans.is_none())
+        {
+            state.lines.pop();
+        }
         state.lines
     }
 }
@@ -557,57 +783,34 @@ impl Widget for Markdown {
         "Markdown { min-height: 3; }"
     }
 
+    /// The rows its text takes at `width`, wrapped lines included.
+    fn content_height(&self, width: u16) -> Option<u16> {
+        let lines = self.rendered_lines.borrow();
+        let rows = if width == 0 {
+            lines.len()
+        } else {
+            layout_rows(&lines, width).len()
+        };
+        Some(rows.min(usize::from(u16::MAX)) as u16)
+    }
+
     fn render(&self, _ctx: &AppContext, area: Rect, buf: &mut Buffer) {
         if area.height == 0 || area.width == 0 {
             return;
         }
-
         let lines = self.rendered_lines.borrow();
-        let max_rows = area.height as usize;
-
-        for (row_offset, line) in lines.iter().enumerate().take(max_rows) {
-            let y = area.y + row_offset as u16;
-            let x_start = area.x + line.indent.min(area.width.saturating_sub(1));
-            let available_width = area.width.saturating_sub(line.indent) as usize;
-
-            if available_width == 0 {
-                continue;
-            }
-
-            if let Some(ref spans) = line.spans {
-                // Render multi-span line (syntax-highlighted code or inline links)
-                let mut col = x_start;
-                let mut cols_written: usize = 0;
-
-                for span in spans {
-                    if cols_written >= available_width {
-                        break;
+        let rows = layout_rows(&lines, area.width);
+        for (offset, row) in rows.iter().take(usize::from(area.height)).enumerate() {
+            let y = area.y + offset as u16;
+            let mut x = area.x + row.indent;
+            for span in &row.spans {
+                x += match &span.url {
+                    Some(url) => render_hyperlink(buf, x, y, url, &span.text, span.style),
+                    None => {
+                        buf.set_string(x, y, &span.text, span.style);
+                        span.text.width() as u16
                     }
-                    let remaining = available_width - cols_written;
-
-                    if let Some(ref url) = span.url {
-                        // Render as OSC 8 clickable hyperlink
-                        let label: String = span.text.chars().take(remaining).collect();
-                        let w = render_hyperlink(buf, col, y, url, &label, span.style);
-                        col += w;
-                        cols_written += w as usize;
-                    } else {
-                        // Plain or syntax-highlighted span
-                        for ch in span.text.chars() {
-                            if cols_written >= available_width {
-                                break;
-                            }
-                            if col < area.x + area.width {
-                                buf.set_string(col, y, ch.to_string(), span.style);
-                                col += 1;
-                                cols_written += 1;
-                            }
-                        }
-                    }
-                }
-            } else {
-                let display: String = line.text.chars().take(available_width).collect();
-                buf.set_string(x_start, y, &display, line.style);
+                };
             }
         }
     }

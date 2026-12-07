@@ -144,10 +144,12 @@ pub trait Widget: 'static {
         None
     }
 
-    /// The height of this widget's content in rows, for `height: auto`
-    /// (Textual sizes such a widget to its content, plus padding and
-    /// border). `None`, the default, leaves the height to the layout.
-    fn content_height(&self) -> Option<u16> {
+    /// The height of this widget's content in rows when it is `width` cells
+    /// wide, for `height: auto` (Textual sizes such a widget to its content,
+    /// plus padding and border). `None`, the default, leaves the height to
+    /// the layout.
+    fn content_height(&self, width: u16) -> Option<u16> {
+        let _ = width;
         None
     }
 

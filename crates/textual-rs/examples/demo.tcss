@@ -47,10 +47,6 @@ DataPane .column, ColoursPane .column {
 
 /* ---- Data ---- */
 
-Markdown {
-    flex-grow: 1;
-}
-
 /* ---- Borders: one Label to a style ---- */
 
 BordersPane {
