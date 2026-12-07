@@ -3,12 +3,12 @@ source: crates/textual-rs/tests/widget_tests.rs
 assertion_line: 1926
 expression: "format!(\"{}\", test_app.backend())"
 ---
-"├── ▼ Branch ABranch A                  "
-"│   ├── Leaf A1Leaf A1                  "
-"│   └── Leaf A2Leaf A2                  "
-"├── ▼ Branch BBranch B                  "
-"│   └── Leaf B1Leaf B1                  "
-"└── Leaf CLeaf C                        "
+"├── ▼ Branch A                          "
+"│   ├── Leaf A1                         "
+"│   └── Leaf A2                         "
+"├── ▼ Branch B                          "
+"│   └── Leaf B1                         "
+"└── Leaf C                              "
 "                                        "
 "                                        "
 "                                        "

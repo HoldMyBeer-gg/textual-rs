@@ -99,12 +99,17 @@ fn blend_over(color: Color, alpha: f64, text: Option<Color>, area: Rect, buf: &m
         return;
     }
     let over = C::rgb(i64::from(r), i64::from(g), i64::from(b));
-    let mix = |c: Color| match c {
-        Color::Rgb(cr, cg, cb) => {
-            let m = C::rgb(i64::from(cr), i64::from(cg), i64::from(cb)).blend(over, alpha, None);
-            Color::Rgb(m.r as u8, m.g as u8, m.b as u8)
-        }
-        _ => color,
+    let mix = |c: Color| {
+        let (cr, cg, cb) = match c {
+            Color::Rgb(cr, cg, cb) => (cr, cg, cb),
+            // The terminal's default colour: nothing to blend from.
+            Color::Reset => return color,
+            // A named or indexed colour is the terminal's to pick: blend
+            // from its usual value, so the text dims instead of vanishing.
+            named => crate::canvas::color_to_rgb(named),
+        };
+        let m = C::rgb(i64::from(cr), i64::from(cg), i64::from(cb)).blend(over, alpha, None);
+        Color::Rgb(m.r as u8, m.g as u8, m.b as u8)
     };
     for y in area.y..area.y + area.height {
         for x in area.x..area.x + area.width {

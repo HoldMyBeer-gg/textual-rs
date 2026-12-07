@@ -1,26 +1,8 @@
-/* IRC demo — weechat-style layout with theme variables */
-
-Screen {
-    background: $background;
-    color: $foreground;
-}
-
-Header {
-    background: $panel;
-    color: $primary;
-    height: 1;
-}
-
-Footer {
-    background: $panel;
-    color: $foreground;
-    height: 1;
-}
+/* IRC demo: a weechat-style layout. Widgets keep their built-in styles; this
+   sheet arranges the panes and gives each a titled border. */
 
 IrcScreen {
     layout-direction: vertical;
-    background: $background;
-    color: $foreground;
 }
 
 MainRegion {
@@ -29,24 +11,21 @@ MainRegion {
 }
 
 ChannelPane {
-    width: 20;
-    border: tall #4a4a5a;
-    background: $panel;
-    color: $foreground;
+    width: 22;
+    border: round $primary-darken-2;
+    border-title: "Channels";
 }
 
 ChatLog {
     flex-grow: 1;
-    border: tall #4a4a5a;
-    background: $background;
-    color: $success;
+    border: round $primary;
+    border-title: "#general";
 }
 
 UserPane {
     width: 22;
-    border: tall #4a4a5a;
-    background: $panel;
-    color: $foreground;
+    border: round $primary-darken-2;
+    border-title: "Users";
 }
 
 InputRegion {
@@ -54,24 +33,23 @@ InputRegion {
 }
 
 Input {
-    border: tall #4a4a5a;
     flex-grow: 1;
-    height: 3;
-    color: $foreground;
-    background: $panel;
-}
-
-*:focus {
-    border: tall #00ffa3;
 }
 
 ListView {
     flex-grow: 1;
-    border: none;
     padding: 0 1;
+}
+
+/* The lists sit inside titled panes: the cursor row shows where focus is. */
+ListView:focus {
+    border: none;
 }
 
 Log {
     flex-grow: 1;
+}
+
+Log:focus {
     border: none;
 }

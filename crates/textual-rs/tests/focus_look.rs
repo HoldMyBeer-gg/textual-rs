@@ -203,3 +203,14 @@ fn an_apps_focus_rule_replaces_the_default() {
     let c = app.buffer().cell((0, 0)).unwrap();
     assert_eq!(c.bg, Color::Rgb(255, 0, 0));
 }
+
+/// The same holds for a widget with room for the default inner border: a
+/// `:focus` rule that sets none means none is drawn.
+#[test]
+fn an_apps_focus_rule_keeps_the_inner_border_off() {
+    let app = app(
+        || vec![Box::new(Pane)],
+        "Pane { height: 4; width: 12; } Pane:focus { border: none; }",
+    );
+    assert_eq!(find(app.buffer(), "pane"), (0, 0));
+}

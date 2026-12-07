@@ -1780,9 +1780,14 @@ fn render_widget_tree(
                         let mut focused_cs = cs.clone();
                         focused_cs.set_border_color(focus_border_colour(ctx));
                         paint_chrome_with_caps(&focused_cs, rect, frame.buffer_mut(), has_unicode)
-                    } else if is_focused && rect.height >= 3 && rect.width >= 3 {
+                    } else if is_focused
+                        && rect.height >= 3
+                        && rect.width >= 3
+                        && !ctx.focus_border_styled.get(id).copied().unwrap_or(false)
+                    {
                         // Default focus look, no border but room: an inner
-                        // border in $border, the content inside it.
+                        // border in $border, the content inside it. A :focus
+                        // rule of the widget's own turns it off.
                         let mut focused_cs = cs.clone();
                         focused_cs.border = TcssBorder::Rounded;
                         focused_cs.set_border_color(focus_border_colour(ctx));

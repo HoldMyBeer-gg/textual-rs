@@ -90,3 +90,7 @@ path = "examples/pacman.rs"
 name = "pixels"
 path = "examples/pixels.rs"
 required-features = ["images"]
+
+[[example]]
+name = "life"
+path = "examples/life.rs"

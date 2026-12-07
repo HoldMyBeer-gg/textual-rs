@@ -82,7 +82,7 @@ impl Widget for ChatLog {
                 .to_string(),
         );
         log.push_line(
-            "[12:11] <frank>  the 22-widget library is impressive. data table, sparkline, tree..."
+            "[12:11] <frank>  the 30-widget library is impressive. data table, sparkline, tree..."
                 .to_string(),
         );
         log.push_line(
@@ -178,7 +178,11 @@ impl Widget for IrcScreen {
 
 // ---- main ----
 
+/// The demo app, as `main` runs it and as the README's pictures are taken.
+pub fn app() -> App {
+    App::new(|| Box::new(IrcScreen)).with_css(include_str!("irc_demo.tcss"))
+}
+
 fn main() -> anyhow::Result<()> {
-    let mut app = App::new(|| Box::new(IrcScreen)).with_css(include_str!("irc_demo.tcss"));
-    app.run()
+    app().run()
 }

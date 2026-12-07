@@ -39,22 +39,15 @@ use textual_rs::{App, Button, ButtonVariant, Footer, Header, Label, Widget};
 // ---------------------------------------------------------------------------
 
 const CSS: &str = r#"
-MainScreen {
-    background: $background;
-    color: $foreground;
+MainScreen, SecondScreen {
     layout-direction: vertical;
 }
 SecondScreen {
-    background: #1a1a2e;
-    color: $foreground;
-    layout-direction: vertical;
-}
-ModalScreen {
-    background: transparent;
+    background: $surface;
 }
 ModalDialog {
-    background: $panel;
-    border: mcgugan-box $primary;
+    background: $surface;
+    border: thick $primary;
     width: 50;
     height: 12;
     margin: 6 15;
@@ -68,27 +61,13 @@ ScreenContent {
 }
 Label {
     height: 1;
-    color: $foreground;
 }
 .dialog-title {
     color: $success;
+    text-style: bold;
 }
 Button {
-    border: mcgugan-box $accent;
-    height: 3;
-    min-width: 20;
-    color: $accent;
-    margin: 0 0 1 0;
-}
-Header {
-    height: 1;
-    background: $panel;
-    color: $primary;
-}
-Footer {
-    height: 1;
-    background: $panel;
-    color: $text;
+    margin: 0 0 1 2;
 }
 "#;
 
@@ -407,7 +386,11 @@ impl Widget for MainScreen {
 // Entry point
 // ---------------------------------------------------------------------------
 
+/// The demo app, as `main` runs it and as the README's pictures are taken.
+pub fn app() -> App {
+    App::new(|| Box::new(MainScreen)).with_css(CSS)
+}
+
 fn main() -> anyhow::Result<()> {
-    let mut app = App::new(|| Box::new(MainScreen)).with_css(CSS);
-    app.run()
+    app().run()
 }

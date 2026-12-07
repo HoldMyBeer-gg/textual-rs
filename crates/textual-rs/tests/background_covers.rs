@@ -133,3 +133,33 @@ fn transparent_modal_leaves_the_screen_beneath_alone() {
     assert_eq!(cell.symbol(), "H");
     assert_eq!(cell.fg, Color::Reset, "default-colour text changed");
 }
+
+/// Text in one of the terminal's sixteen named colours.
+struct Named;
+impl Widget for Named {
+    fn render(&self, _: &AppContext, area: Rect, buf: &mut Buffer) {
+        buf.set_string(area.x, area.y, "Hours", Style::default().fg(Color::Gray));
+    }
+    fn widget_type_name(&self) -> &'static str {
+        "Named"
+    }
+}
+
+/// A named colour has no exact value to blend from (the terminal picks it),
+/// so it dims from its usual one rather than vanishing into the dim.
+#[test]
+fn named_colour_text_dims_under_a_modal() {
+    let mut app = TestApp::from_app(
+        20,
+        8,
+        App::new(|| Box::new(Named)).with_css("Popup { width: 4; height: 1; dock: bottom; }"),
+    );
+    app.ctx()
+        .push_screen_deferred(Box::new(ModalScreen::new(Box::new(Popup))));
+    app.process_event(AppEvent::RenderRequest);
+    let cell = app.buffer().cell((0, 0)).unwrap();
+    assert_eq!(cell.symbol(), "H");
+    assert_ne!(cell.fg, cell.bg, "text vanished into the dim");
+    // Gray as #AAAAAA, 60% toward #121212.
+    assert_eq!(cell.fg, Color::Rgb(0x4E, 0x4E, 0x4E));
+}
