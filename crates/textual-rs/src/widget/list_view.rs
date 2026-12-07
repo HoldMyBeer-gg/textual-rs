@@ -116,6 +116,11 @@ static LIST_VIEW_BINDINGS: &[KeyBinding] = &[
 ];
 
 impl Widget for ListView {
+    /// One row for each item.
+    fn content_height(&self) -> Option<u16> {
+        Some(self.items.len().min(u16::MAX as usize) as u16)
+    }
+
     fn widget_type_name(&self) -> &'static str {
         "ListView"
     }

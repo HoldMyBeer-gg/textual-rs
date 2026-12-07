@@ -106,6 +106,7 @@ pub struct AppContext {
     pub runtime_classes: RefCell<SecondaryMap<WidgetId, Vec<String>>>,
     /// Set when a runtime class changes, so the next render re-syncs layout.
     classes_changed: Cell<bool>,
+    layout_requested: Cell<bool>,
     /// Dedicated channel for worker results. Set by App::run_async before the event loop starts.
     /// Workers send (WidgetId, Box<dyn Any + Send>) through this channel to the event loop.
     pub worker_tx: Option<flume::Sender<(WidgetId, Box<dyn Any + Send>)>>,
@@ -205,6 +206,7 @@ impl AppContext {
             focus_border_styled: SecondaryMap::new(),
             runtime_classes: RefCell::new(SecondaryMap::new()),
             classes_changed: Cell::new(false),
+            layout_requested: Cell::new(false),
             worker_tx: None,
             worker_handles: RefCell::new(SecondaryMap::new()),
             pending_recompose: RefCell::new(Vec::new()),
@@ -305,6 +307,17 @@ impl AppContext {
     /// Return whether any runtime class changed since the last call, and reset.
     pub fn take_classes_changed(&self) -> bool {
         self.classes_changed.replace(false)
+    }
+
+    /// Ask for the layout to be worked out again before the next frame, as
+    /// when a widget's content height changed (a Tree node opened).
+    pub fn request_layout(&self) {
+        self.layout_requested.set(true);
+    }
+
+    /// Return whether a layout was requested since the last call, and reset.
+    pub fn take_layout_requested(&self) -> bool {
+        self.layout_requested.replace(false)
     }
 
     /// Schedule a widget for recomposition on the next event loop tick.
