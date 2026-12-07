@@ -180,36 +180,27 @@ impl Widget for Switch {
             }
         }
 
-        // Interpolate colors based on knob_fraction
-        let (track_color, knob_color, track_bg) = {
-            let on_track = (0u8, 80u8, 50u8);
-            let on_knob = (0u8, 255u8, 163u8);
-            let on_bg = (0u8, 60u8, 40u8);
-            let off_track = (50u8, 50u8, 60u8);
-            let off_knob = (120u8, 120u8, 130u8);
-            let off_bg = (30u8, 30u8, 38u8);
-
-            let f = knob_fraction as f32;
-            let lerp = |a: u8, b: u8| -> u8 { (a as f32 + (b as f32 - a as f32) * f) as u8 };
-
-            (
-                Color::Rgb(
-                    lerp(off_track.0, on_track.0),
-                    lerp(off_track.1, on_track.1),
-                    lerp(off_track.2, on_track.2),
-                ),
-                Color::Rgb(
-                    lerp(off_knob.0, on_knob.0),
-                    lerp(off_knob.1, on_knob.1),
-                    lerp(off_knob.2, on_knob.2),
-                ),
-                Color::Rgb(
-                    lerp(off_bg.0, on_bg.0),
-                    lerp(off_bg.1, on_bg.1),
-                    lerp(off_bg.2, on_bg.2),
-                ),
-            )
+        // Colours from the theme, as Textual's Switch: the slider is
+        // $success when on and $panel when off, on $panel-darken-2. The
+        // track line sits between the slider and its background.
+        let theme = |name: &str, fallback: (u8, u8, u8)| match ctx.theme_color_over(name, None) {
+            Some(Color::Rgb(r, g, b)) => (r, g, b),
+            _ => fallback,
         };
+        let on_knob = theme("success", (0, 255, 163));
+        let off_knob = theme("panel", (120, 120, 130));
+        let bg = theme("panel-darken-2", (30, 30, 38));
+        let on_track = theme("success-darken-3", (0, 80, 50));
+        let off_track = theme("panel-lighten-1", (50, 50, 60));
+
+        let f = knob_fraction as f32;
+        let lerp = |a: u8, b: u8| -> u8 { (a as f32 + (b as f32 - a as f32) * f).round() as u8 };
+        let mix = |off: (u8, u8, u8), on: (u8, u8, u8)| {
+            Color::Rgb(lerp(off.0, on.0), lerp(off.1, on.1), lerp(off.2, on.2))
+        };
+        let track_color = mix(off_track, on_track);
+        let knob_color = mix(off_knob, on_knob);
+        let track_bg = Color::Rgb(bg.0, bg.1, bg.2);
 
         // Knob position interpolated
         let max_knob_start = track_inner.saturating_sub(knob_width);
