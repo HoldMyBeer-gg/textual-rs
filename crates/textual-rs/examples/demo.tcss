@@ -42,7 +42,12 @@ DataPane .column, ColoursPane .column {
 
 .switch-row {
     layout-direction: horizontal;
-    height: 1;
+    height: auto;
+}
+
+/* The label sits on the switch's middle row, as in Textual's example. */
+.switch-row Label {
+    padding: 1 1;
 }
 
 /* ---- Data ---- */
