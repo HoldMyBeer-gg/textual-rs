@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `Widget::content_height`, the height-wise twin of `content_width`: a widget with `height: auto` is that tall, plus padding and border. `AppContext::request_layout` asks for the layout to be worked out again when it changes
 - `life` example: Conway's Game of Life on a board with no edges (only live cells are stored), drawn with half blocks and tinted by age. Arrows pan, `i`/`o` or the mouse wheel zoom, a click toggles a cell, `g` places a Gosper glider gun
 - Screenshots in the README, drawn from the examples themselves: `cargo test --test screenshots -- --ignored` opens each example under `TestApp`, drives it with keys and clicks, and writes its screen to `docs/images/` as SVG. Block, box-drawing and braille characters are drawn as shapes, so they join up in any font
 
@@ -18,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - A Label or Switch with `width: auto` in a Horizontal is sized to its content, as in Textual. It got zero width and was not drawn, since only Button reported a content width
 - TabbedContent mounts the active pane itself, as Textual mounts a TabPane, so a rule on the pane's type (`InputsPane { padding: 1 2; }`) styles it. Only the pane's children were mounted, and the rule matched nothing
+- DataTable, Tree and ListView with no height take their content's height, as in Textual. They collapsed to their min-height (a seven-row DataTable showed one row). A Tree grows and shrinks as its nodes open and close
 - Tree drew every label twice (`├── app.rsapp.rs`): the guide was cut by its length in bytes, and its line-drawing characters are three bytes each
 - `text-style` on a Label does something: `Label { text-style: bold; }` was ignored, as Label took only its colours from the stylesheet
 - A `:focus` rule can turn off the default focus border of a widget with room for one (`MyView:focus { border: none; }`): the inner border was drawn regardless

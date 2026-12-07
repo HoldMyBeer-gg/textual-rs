@@ -6,7 +6,7 @@ textual-rs bugs found while rebuilding the demos on 2026-12-07 (deck). Each one 
 
 2. Fixed: Label and Switch now report their content width, so width: auto sizes them in a Horizontal. The .switch-row workaround is gone; the border and swatch galleries now ask for width: 1fr, as they would in Textual.
 
-3. DataTable, Tree and ListView with no height collapse in a column instead of taking their content's height. With seven rows of data the DataTable showed one row and the Tree three. Workaround to delete: the DataTable, Tree and ListView height rules in demo.tcss.
+3. Fixed: DataTable, Tree and ListView report a content height, which height: auto uses, and a Tree asks for a new layout when a node opens or closes. The demo's height rules are gone.
 
 4. Markdown collapses the same way (it showed its heading and one line), does not wrap long lines, and prints inline-code backticks literally. Workarounds to delete: "Markdown { flex-grow: 1; }" in demo.tcss, and the ABOUT text in demo.rs, which was cut to short lines with no backticks.
 
