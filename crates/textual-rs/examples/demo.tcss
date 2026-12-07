@@ -45,14 +45,6 @@ TabbedContent {
     height: 1;
 }
 
-.switch-row Switch {
-    width: 10;
-}
-
-.switch-row Label {
-    flex-grow: 1;
-}
-
 /* ---- Data ---- */
 
 DataTable {
@@ -82,6 +74,7 @@ Markdown {
 .border-box {
     height: 5;
     margin: 0 1 1 1;
+    width: 1fr;
     text-align: center;
     color: $foreground;
 }
@@ -111,30 +104,30 @@ Markdown {
     height: 8;
 }
 
-.sw-primary-d { background: $primary-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-primary { background: $primary; color: auto 87%; height: 1; text-align: center; }
-.sw-primary-l { background: $primary-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-secondary-d { background: $secondary-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-secondary { background: $secondary; color: auto 87%; height: 1; text-align: center; }
-.sw-secondary-l { background: $secondary-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-accent-d { background: $accent-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-accent { background: $accent; color: auto 87%; height: 1; text-align: center; }
-.sw-accent-l { background: $accent-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-success-d { background: $success-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-success { background: $success; color: auto 87%; height: 1; text-align: center; }
-.sw-success-l { background: $success-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-warning-d { background: $warning-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-warning { background: $warning; color: auto 87%; height: 1; text-align: center; }
-.sw-warning-l { background: $warning-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-error-d { background: $error-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-error { background: $error; color: auto 87%; height: 1; text-align: center; }
-.sw-error-l { background: $error-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-surface-d { background: $surface-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-surface { background: $surface; color: auto 87%; height: 1; text-align: center; }
-.sw-surface-l { background: $surface-lighten-2; color: auto 87%; height: 1; text-align: center; }
-.sw-panel-d { background: $panel-darken-2; color: auto 87%; height: 1; text-align: center; }
-.sw-panel { background: $panel; color: auto 87%; height: 1; text-align: center; }
-.sw-panel-l { background: $panel-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-primary-d { background: $primary-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-primary { background: $primary; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-primary-l { background: $primary-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-secondary-d { background: $secondary-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-secondary { background: $secondary; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-secondary-l { background: $secondary-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-accent-d { background: $accent-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-accent { background: $accent; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-accent-l { background: $accent-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-success-d { background: $success-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-success { background: $success; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-success-l { background: $success-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-warning-d { background: $warning-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-warning { background: $warning; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-warning-l { background: $warning-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-error-d { background: $error-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-error { background: $error; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-error-l { background: $error-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-surface-d { background: $surface-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-surface { background: $surface; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-surface-l { background: $surface-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-panel-d { background: $panel-darken-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-panel { background: $panel; color: auto 87%; height: 1; width: 1fr; text-align: center; }
+.sw-panel-l { background: $panel-lighten-2; color: auto 87%; height: 1; width: 1fr; text-align: center; }
 
 .text-styles {
     layout-direction: horizontal;

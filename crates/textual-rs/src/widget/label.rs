@@ -2,6 +2,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use std::cell::Cell;
+use unicode_width::UnicodeWidthStr;
 
 use super::context::AppContext;
 use super::{Widget, WidgetId};
@@ -83,6 +84,12 @@ impl Widget for Label {
 
     fn classes(&self) -> &[&str] {
         &self.css_classes
+    }
+
+    /// The text's width in cells, so `width: auto` fits it, as in Textual.
+    fn content_width(&self) -> Option<u16> {
+        let width: usize = self.spans.iter().map(|s| s.text.width()).sum();
+        Some(width.min(u16::MAX as usize) as u16)
     }
 
     fn default_css() -> &'static str

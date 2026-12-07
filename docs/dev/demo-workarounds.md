@@ -4,7 +4,7 @@ textual-rs bugs found while rebuilding the demos on 2026-12-07 (deck). Each one 
 
 1. TabbedContent never mounts its panes. compose() calls pane.compose() and mounts the pane's children directly under TabbedContent, so a rule on the pane's own type (InputsPane { padding: 1 2; }) matches nothing and is silently ignored. Textual's TabPane is a real, styleable widget. Workaround to delete: the Pane wrapper struct in demo.rs.
 
-2. A Label or Switch with width: auto inside a Horizontal gets zero width and is not drawn. Only Button implements Widget::content_width. Textual sizes these to their content. Workaround to delete: the ".switch-row Switch" and ".switch-row Label" rules in demo.tcss.
+2. Fixed: Label and Switch now report their content width, so width: auto sizes them in a Horizontal. The .switch-row workaround is gone; the border and swatch galleries now ask for width: 1fr, as they would in Textual.
 
 3. DataTable, Tree and ListView with no height collapse in a column instead of taking their content's height. With seven rows of data the DataTable showed one row and the Tree three. Workaround to delete: the DataTable, Tree and ListView height rules in demo.tcss.
 
