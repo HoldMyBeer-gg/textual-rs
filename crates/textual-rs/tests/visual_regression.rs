@@ -434,53 +434,53 @@ fn checkbox_unchecked_shows_empty_box() {
 // 7. Switch states
 // ============================================================================
 
+/// A screen holding one Switch, as an app would.
+struct SwitchScreen(bool);
+impl Widget for SwitchScreen {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "SwitchScreen"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(Switch::new(self.0))]
+    }
+}
+
+fn switch_app(on: bool) -> TestApp {
+    TestApp::new_styled(
+        10,
+        3,
+        "SwitchScreen { layout-direction: vertical; }",
+        move || Box::new(SwitchScreen(on)),
+    )
+}
+
+/// The slider's four cell backgrounds: inside the tall border and the two
+/// cells of padding, on the middle row.
+fn switch_slider(buf: &Buffer) -> [Color; 4] {
+    [3, 4, 5, 6].map(|x| buf[(x, 1)].bg)
+}
+
 #[test]
 fn switch_on_has_knob_right() {
-    let app = TestApp::new(10, 3, || Box::new(Switch::new(true)));
-    let buf = app.buffer();
-    let row = row_trimmed(buf, 0);
-    // ON: track fills with blocks, knob (▌) appears on the right side
-    // The pattern is "━━██▌" (track then solid blocks ending with half block)
-    assert!(
-        row.contains("██"),
-        "Switch ON should have solid track blocks, got: {:?}",
-        row
-    );
-    // Knob indicator is at the right side of the switch
-    let knob_pos = row.find('▌');
-    let block_pos = row.find("██");
-    assert!(
-        knob_pos.is_some(),
-        "Switch ON should contain ▌ (knob), got: {:?}",
-        row
-    );
-    assert!(
-        knob_pos.unwrap() > block_pos.unwrap(),
-        "Knob (▌) should be to the right of track blocks"
-    );
+    let app = switch_app(true);
+    let [a, b, c, d] = switch_slider(app.buffer());
+    // ON: the thumb fills the right half of the slider.
+    assert_eq!((a, c), (b, d), "two cells each side");
+    assert_ne!(a, c, "the thumb stands out from the track");
 }
 
 #[test]
 fn switch_off_has_knob_left() {
-    let app = TestApp::new(10, 3, || Box::new(Switch::new(false)));
-    let buf = app.buffer();
-    let row = row_trimmed(buf, 0);
-    // OFF: knob (▐██) on the left, track (━) fills the rest
-    assert!(
-        row.contains("▐██"),
-        "Switch OFF should have knob on left ▐██, got: {:?}",
-        row
-    );
-    assert!(
-        row.contains('━'),
-        "Switch OFF should have empty track ━, got: {:?}",
-        row
-    );
+    let on = switch_app(true);
+    let off = switch_app(false);
+    let [on_track, _, on_thumb, _] = switch_slider(on.buffer());
+    let [off_thumb, _, off_track, _] = switch_slider(off.buffer());
+    // OFF: the thumb is on the left, on the same track as ON.
+    assert_eq!(off_track, on_track);
+    assert_ne!(off_thumb, off_track);
+    assert_ne!(off_thumb, on_thumb, "on and off thumbs differ in colour");
 }
-
-// ============================================================================
-// 8. RadioButton -- selected green, unselected dim
-// ============================================================================
 
 #[test]
 fn radio_button_selected_shows_filled_dot() {

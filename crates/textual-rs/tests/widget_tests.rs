@@ -39,7 +39,7 @@ fn snapshot_checkbox_checked() {
 
 #[test]
 fn snapshot_switch_on() {
-    let test_app = TestApp::new(20, 3, || Box::new(Switch::new(true)));
+    let test_app = switch_app(true);
     assert_snapshot!(format!("{}", test_app.backend()));
 }
 
@@ -97,34 +97,48 @@ fn checkbox_renders_unchecked_indicator() {
 // Switch render tests
 // ---------------------------------------------------------------------------
 
+/// A screen holding one Switch, as an app would.
+struct SwitchScreen(bool);
+impl Widget for SwitchScreen {
+    fn render(&self, _: &AppContext, _: Rect, _: &mut Buffer) {}
+    fn widget_type_name(&self) -> &'static str {
+        "SwitchScreen"
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        vec![Box::new(Switch::new(self.0))]
+    }
+}
+
+fn switch_app(on: bool) -> TestApp {
+    TestApp::new_styled(
+        20,
+        3,
+        "SwitchScreen { layout-direction: vertical; }",
+        move || Box::new(SwitchScreen(on)),
+    )
+}
+
+/// Which side of the slider the thumb is on: `Some(true)` for the right
+/// (on), `Some(false)` for the left (off). The slider sits inside the tall
+/// border and two cells of padding, on the middle row.
+fn thumb_on_right(app: &TestApp) -> Option<bool> {
+    let buf = app.buffer();
+    let track = app.ctx().theme_color_over("panel-darken-2", None)?;
+    match [3, 4, 5, 6].map(|x| buf[(x, 1)].bg == track) {
+        [true, true, false, false] => Some(true),
+        [false, false, true, true] => Some(false),
+        _ => None,
+    }
+}
+
 #[test]
 fn switch_renders_on_indicator() {
-    let test_app = TestApp::new(10, 3, || Box::new(Switch::new(true)));
-    let buf = test_app.buffer();
-    let row: String = (0..buf.area.width)
-        .map(|col| buf[(col, 0)].symbol().to_string())
-        .collect();
-    let trimmed = row.trim_end();
-    assert!(
-        trimmed.contains("██") && trimmed.contains("▌"),
-        "switch ON should render pill with knob, got: {:?}",
-        trimmed
-    );
+    assert_eq!(thumb_on_right(&switch_app(true)), Some(true));
 }
 
 #[test]
 fn switch_renders_off_indicator() {
-    let test_app = TestApp::new(10, 3, || Box::new(Switch::new(false)));
-    let buf = test_app.buffer();
-    let row: String = (0..buf.area.width)
-        .map(|col| buf[(col, 0)].symbol().to_string())
-        .collect();
-    let trimmed = row.trim_end();
-    assert!(
-        trimmed.contains("▐██") && trimmed.contains("━"),
-        "switch OFF should render pill with knob on left, got: {:?}",
-        trimmed
-    );
+    assert_eq!(thumb_on_right(&switch_app(false)), Some(false));
 }
 
 // ---------------------------------------------------------------------------
@@ -237,73 +251,22 @@ async fn checkbox_toggle_enter_also_works() {
 
 #[tokio::test]
 async fn switch_toggle_enter_changes_state() {
-    let mut test_app = TestApp::new(40, 10, || Box::new(Switch::new(false)));
-
-    // Focus
-    {
-        let mut pilot = test_app.pilot();
-        pilot.press(KeyCode::Tab).await;
-    }
+    let mut test_app = switch_app(false);
     assert!(
         test_app.ctx().focused_widget.is_some(),
         "Switch should have focus"
     );
-
-    // Verify initial render shows OFF indicator (knob on left)
-    {
-        let buf = test_app.buffer();
-        let row: String = (0..buf.area.width)
-            .map(|col| buf[(col, 0)].symbol().to_string())
-            .collect();
-        assert!(
-            row.contains("▐██"),
-            "Initial OFF state should show knob on left, got: {:?}",
-            row.trim_end()
-        );
-    }
-
-    // Press Enter to toggle from OFF to ON
-    {
-        let mut pilot = test_app.pilot();
-        pilot.press(KeyCode::Enter).await;
-    }
-
-    // Verify switch is now ON (knob on right)
-    let buf = test_app.buffer();
-    let row: String = (0..buf.area.width)
-        .map(|col| buf[(col, 0)].symbol().to_string())
-        .collect();
-    assert!(
-        row.contains("██▌"),
-        "Switch ON indicator expected after toggle (knob on right), got: {:?}",
-        row.trim_end()
-    );
+    assert_eq!(thumb_on_right(&test_app), Some(false), "starts off");
+    test_app.pilot().press(KeyCode::Enter).await;
+    assert_eq!(thumb_on_right(&test_app), Some(true), "Enter turns it on");
 }
 
 #[tokio::test]
 async fn switch_toggle_space_also_works() {
-    let mut test_app = TestApp::new(40, 10, || Box::new(Switch::new(true)));
-
-    {
-        let mut pilot = test_app.pilot();
-        pilot.press(KeyCode::Tab).await;
-    }
-
-    // Press Space to toggle from ON to OFF
-    {
-        let mut pilot = test_app.pilot();
-        pilot.press(KeyCode::Char(' ')).await;
-    }
-
-    let buf = test_app.buffer();
-    let row: String = (0..buf.area.width)
-        .map(|col| buf[(col, 0)].symbol().to_string())
-        .collect();
-    assert!(
-        row.contains("▐██") && row.contains("━"),
-        "Switch OFF indicator expected after toggle from ON, got: {:?}",
-        row.trim_end()
-    );
+    let mut test_app = switch_app(true);
+    assert_eq!(thumb_on_right(&test_app), Some(true), "starts on");
+    test_app.pilot().press(KeyCode::Char(' ')).await;
+    assert_eq!(thumb_on_right(&test_app), Some(false), "Space turns it off");
 }
 
 // ---------------------------------------------------------------------------
