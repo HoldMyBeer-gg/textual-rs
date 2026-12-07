@@ -2,7 +2,7 @@
 
 textual-rs bugs found while rebuilding the demos on 2026-12-07 (deck). Each one is currently hidden by a workaround in crates/textual-rs/examples/demo.rs or demo.tcss. Fix the framework, then delete the workaround named with it and regenerate the README pictures with: cargo test --test screenshots -- --ignored
 
-1. TabbedContent never mounts its panes. compose() calls pane.compose() and mounts the pane's children directly under TabbedContent, so a rule on the pane's own type (InputsPane { padding: 1 2; }) matches nothing and is silently ignored. Textual's TabPane is a real, styleable widget. Workaround to delete: the Pane wrapper struct in demo.rs.
+1. Fixed: TabbedContent mounts the active pane itself, so a rule on its type styles it. The demo's Pane wrapper is gone: each tab is a pane type (WidgetsPane and the rest) that the stylesheet arranges.
 
 2. Fixed: Label and Switch now report their content width, so width: auto sizes them in a Horizontal. The .switch-row workaround is gone; the border and swatch galleries now ask for width: 1fr, as they would in Textual.
 
