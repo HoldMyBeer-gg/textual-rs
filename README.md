@@ -2,6 +2,25 @@
 
 A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io), delivering modern terminal interfaces with CSS styling, reactive state, and rich widgets.
 
+![The demo's Widgets tab: inputs, checkboxes, switches, radio buttons and the five button variants](docs/images/demo-widgets.svg)
+
+## Screenshots
+
+Every picture here is drawn from an example's own screen by `cargo test --test screenshots -- --ignored`, so they show what the code draws today.
+
+| | |
+|---|---|
+| ![Sixteen border styles](docs/images/demo-borders.svg) | ![DataTable, Tree, ListView, ProgressBar and Sparkline](docs/images/demo-data.svg) |
+| Every border style Textual has, plus `mcgugan-box` | Data widgets |
+| ![Theme colour swatches, text styles and Markdown](docs/images/demo-colours.svg) | ![The Widgets tab in the nord theme](docs/images/demo-widgets-nord.svg) |
+| Theme variables with their shades, `text-style`, Markdown | The same widgets in `nord`, one of 19 built-in themes (F5 cycles them) |
+| ![An IRC client layout with titled panes](docs/images/irc.svg) | ![A modal dialog over a dimmed screen](docs/images/modal.svg) |
+| `irc_demo`: panes with `border-title` | `screen_stack`: a modal dims the screen beneath, as Textual does |
+
+![Conway's Game of Life on an unbounded board](docs/images/life.svg)
+
+`life`: Conway's Game of Life on a board with no edges, drawn with half blocks. Arrows pan, the mouse wheel zooms.
+
 ## Features
 
 ### Widgets (30+)
@@ -43,7 +62,7 @@ A Rust TUI framework inspired by [Python Textual](https://textual.textualize.io)
 - **CSS/TCSS engine** -- type, class, and ID selectors with cascade and specificity
 - **Theme variables** -- `$primary`, `$surface`, `$accent`, with shade generation (`$primary-lighten-2`, `$accent-darken-1`)
 - **Textual's 19 built-in themes** -- textual-dark, textual-light, nord, gruvbox, the catppuccins, dracula, tokyo-night, monokai, flexoki, solarized, rose-pine, atom-one, with every colour variable computed as Textual computes it
-- **Runtime theme switching** -- Ctrl+T to cycle themes
+- **Runtime theme switching** -- F5 cycles themes (`App::with_theme_cycle_key` changes the key)
 - **Textual's border styles** -- ascii, blank, dashed, double, heavy, hidden, hkey, inner, outer, panel, round, solid, tall, thick, vkey, wide, plus mcgugan-box
 - **Box model** -- padding, margin, min/max width/height, flex grow
 - **Drop shadows** -- `shadow: #000000` on dialogs and panels
@@ -183,7 +202,7 @@ Button.primary {
 ## Examples
 
 ```bash
-cargo run --example demo                  # Widget showcase (4 tabs)
+cargo run --example demo                  # Widgets, borders, data, theme colours (4 tabs)
 cargo run --example irc_demo              # IRC client demo
 cargo run --example screen_stack          # Screen push/pop/modal demo
 cargo run --example tutorial_01_hello     # Hello world
@@ -193,6 +212,7 @@ cargo run --example tutorial_04_reactive  # Reactive state
 cargo run --example tutorial_05_workers   # Background workers
 cargo run --example tutorial_06_screens   # Screen stack and modals
 cargo run --example pixels --features images  # Real pixel images
+cargo run --release --example life        # Conway's Game of Life
 ```
 
 ## Documentation

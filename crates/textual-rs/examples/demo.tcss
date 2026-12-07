@@ -1,156 +1,152 @@
-/* textual-rs demo — dark theme using theme variables */
-
-Screen {
-    background: $background;
-    color: $foreground;
-}
-
-*:focus {
-    border: tall #00ffa3;
-}
-
-Header {
-    background: $panel;
-    color: $primary;
-    height: 1;
-}
-
-Footer {
-    background: $panel;
-    color: $foreground;
-    height: 1;
-}
-
-Tabs {
-    background: $background;
-    height: 1;
-}
+/* textual-rs demo. Widgets keep their built-in styles, which follow Python
+   Textual's: this sheet only arranges them, and builds the border and colour
+   galleries out of Labels. */
 
 DemoScreen {
     layout-direction: vertical;
-    background: $background;
-    color: $foreground;
 }
 
 TabbedContent {
     flex-grow: 1;
 }
 
-InputsPane {
-    layout-direction: vertical;
-    padding: 1;
-}
+/* ---- Panes: columns side by side ---- */
 
-DisplayPane {
-    layout-direction: vertical;
-    padding: 1;
-}
-
-LayoutPane {
-    layout-direction: vertical;
-    padding: 1;
-}
-
-LayoutPanel {
-    layout-direction: vertical;
-    border: mcgugan-box;
+.pane {
+    layout-direction: horizontal;
     flex-grow: 1;
-    min-height: 7;
-    background: $panel;
-    color: $foreground;
+    padding: 1 2;
 }
 
-InteractivePane {
+.column {
     layout-direction: vertical;
-    padding: 1;
+    flex-grow: 1;
+    width: 1fr;
+    padding: 0 1;
 }
 
-/* --- Buttons --- */
-
-Button {
-    border: mcgugan-box;
-    min-width: 16;
-    height: 3;
-    color: $foreground;
-    background: $surface;
+/* Three columns on the Widgets tab, two on the others. */
+.thirds .column {
+    width: 33%;
 }
 
-Button.primary {
-    background: $primary;
-    color: #ffffff;
+.halves .column {
+    width: 50%;
 }
 
-/* --- Form widgets --- */
-
-Input {
-    border: tall #4a4a5a;
-    height: 3;
-    color: $foreground;
-    background: $panel;
-}
-
-Checkbox {
+.heading {
     height: 1;
-    color: $foreground;
+    color: $text-muted;
+    text-style: bold;
 }
 
-Switch {
+.switch-row {
+    layout-direction: horizontal;
     height: 1;
-    color: $foreground;
 }
 
-RadioSet {
-    height: 3;
-    color: $foreground;
+.switch-row Switch {
+    width: 10;
 }
 
-Select {
-    border: tall #4a4a5a;
-    height: 3;
-    color: $foreground;
-    background: $panel;
+.switch-row Label {
+    flex-grow: 1;
 }
 
-/* --- Display widgets --- */
-
-Label {
-    height: 1;
-    color: $accent;
-}
-
-ProgressBar {
-    height: 1;
-    color: $success;
-}
-
-Sparkline {
-    height: 4;
-    color: $primary;
-    background: $background;
-}
-
-/* --- Data widgets --- */
+/* ---- Data ---- */
 
 DataTable {
-    border: mcgugan-box;
-    min-height: 8;
-    color: $foreground;
-    background: $panel;
+    height: 11;
+}
+
+Tree {
+    height: 10;
 }
 
 ListView {
-    border: tall #4a4a5a;
-    min-height: 6;
-    flex-grow: 1;
-    padding: 0 1;
-    color: $foreground;
-    background: $panel;
+    height: 5;
 }
 
-Log {
-    border: tall #4a4a5a;
-    min-height: 6;
+Markdown {
     flex-grow: 1;
-    color: $success;
-    background: $panel;
 }
+
+/* ---- Borders: one Label to a style ---- */
+
+.border-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    padding: 1 2;
+}
+
+.border-box {
+    height: 5;
+    margin: 0 1 1 1;
+    text-align: center;
+    color: $foreground;
+}
+
+.b-ascii { border: ascii $primary; }
+.b-solid { border: solid $primary; }
+.b-round { border: round $primary; }
+.b-heavy { border: heavy $primary; }
+.b-double { border: double $primary; }
+.b-dashed { border: dashed $primary; }
+.b-tall { border: tall $primary; }
+.b-panel { border: panel $primary; }
+.b-wide { border: wide $primary; }
+.b-hkey { border: hkey $primary; }
+.b-vkey { border: vkey $primary; }
+.b-inner { border: inner $primary; }
+.b-outer { border: outer $primary; }
+.b-thick { border: thick $primary; }
+.b-block { border: block $primary; }
+.b-mcgugan { border: mcgugan-box $primary; }
+
+/* ---- Colours: the theme's variables, three shades each ---- */
+
+.swatch-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    height: 8;
+}
+
+.sw-primary-d { background: $primary-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-primary { background: $primary; color: auto 87%; height: 1; text-align: center; }
+.sw-primary-l { background: $primary-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-secondary-d { background: $secondary-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-secondary { background: $secondary; color: auto 87%; height: 1; text-align: center; }
+.sw-secondary-l { background: $secondary-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-accent-d { background: $accent-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-accent { background: $accent; color: auto 87%; height: 1; text-align: center; }
+.sw-accent-l { background: $accent-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-success-d { background: $success-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-success { background: $success; color: auto 87%; height: 1; text-align: center; }
+.sw-success-l { background: $success-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-warning-d { background: $warning-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-warning { background: $warning; color: auto 87%; height: 1; text-align: center; }
+.sw-warning-l { background: $warning-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-error-d { background: $error-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-error { background: $error; color: auto 87%; height: 1; text-align: center; }
+.sw-error-l { background: $error-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-surface-d { background: $surface-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-surface { background: $surface; color: auto 87%; height: 1; text-align: center; }
+.sw-surface-l { background: $surface-lighten-2; color: auto 87%; height: 1; text-align: center; }
+.sw-panel-d { background: $panel-darken-2; color: auto 87%; height: 1; text-align: center; }
+.sw-panel { background: $panel; color: auto 87%; height: 1; text-align: center; }
+.sw-panel-l { background: $panel-lighten-2; color: auto 87%; height: 1; text-align: center; }
+
+.text-styles {
+    layout-direction: horizontal;
+    height: 1;
+}
+
+.text-styles Label {
+    width: 1fr;
+}
+
+.t-bold { text-style: bold; }
+.t-italic { text-style: italic; }
+.t-underline { text-style: underline; }
+.t-strike { text-style: strike; }
+.t-reverse { text-style: reverse; }

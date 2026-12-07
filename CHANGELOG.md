@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `life` example: Conway's Game of Life on a board with no edges (only live cells are stored), drawn with half blocks and tinted by age. Arrows pan, `i`/`o` or the mouse wheel zoom, a click toggles a cell, `g` places a Gosper glider gun
+- Screenshots in the README, drawn from the examples themselves: `cargo test --test screenshots -- --ignored` opens each example under `TestApp`, drives it with keys and clicks, and writes its screen to `docs/images/` as SVG. Block, box-drawing and braille characters are drawn as shapes, so they join up in any font
+
+### Changed
+- The `demo` example shows the widgets on their built-in styles, in four tabs: Widgets, Borders (every border style), Data, and Colours (theme variables with their shades, `text-style`, Markdown). Its old stylesheet restyled every widget, which hid the Textual look, and its `*:focus` rule left the tab bar blank
+- The `irc_demo` and `screen_stack` examples no longer restyle the built-in widgets: panes have titled borders, and the modal dims the screen beneath (`screen_stack` set `ModalScreen { background: transparent; }` before)
+
+### Fixed
+- Tree drew every label twice (`├── app.rsapp.rs`): the guide was cut by its length in bytes, and its line-drawing characters are three bytes each
+- `text-style` on a Label does something: `Label { text-style: bold; }` was ignored, as Label took only its colours from the stylesheet
+- A `:focus` rule can turn off the default focus border of a widget with room for one (`MyView:focus { border: none; }`): the inner border was drawn regardless
+- Text in one of the terminal's named colours (`Color::Gray` and the rest) no longer vanishes under a modal's dim: it was replaced by the dim colour, and now dims from its usual value
+- The README and guide said Ctrl+T cycles themes. The key is F5 (Ctrl+T never reaches the app on macOS or Windows Terminal)
+
 ## [0.10.8] - 2026-12-04
 
 ### Security

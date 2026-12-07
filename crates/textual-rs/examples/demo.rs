@@ -1,253 +1,287 @@
-/// textual-rs demo — widget showcase with a tabbed layout.
-///
-/// Demonstrates all major widget categories in a lazeport-inspired dark theme.
-///
-/// Layout:
-/// ┌──────────────── Header (textual-rs demo) ──────────────────┐
-/// ├────────────────────────────────────────────────────────────┤
-/// │  Inputs | Display | Layout | Interactive   (TabbedContent) │
-/// │ ┌──────────────────────────────────────────────────────── ┐│
-/// │ │  Active pane content                                    ││
-/// │ └──────────────────────────────────────────────────────── ┘│
-/// ├────────────────────────────────────────────────────────────┤
-/// │  Footer (ctrl+p Command Palette  q Quit)                   │
-/// └────────────────────────────────────────────────────────────┘
+//! textual-rs demo: the built-in widgets, borders and theme colours.
+//!
+//! Every widget is drawn with its built-in defaults, which follow Python
+//! Textual's. The stylesheet (`demo.tcss`) only arranges them, and builds the
+//! border and colour galleries out of plain Labels.
+//!
+//! Run with: cargo run --example demo
+//! Keys:  Tab: next widget   F5: next theme   Ctrl+P: command palette
+//!        Ctrl+Q: quit
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use textual_rs::widget::context::AppContext;
 use textual_rs::{
-    App, Button, ButtonVariant, Checkbox, Collapsible, ColumnDef, DataTable, Footer, Header,
-    Horizontal, Input, Label, ListView, Markdown, Placeholder, ProgressBar, RadioSet, Select,
-    Sparkline, Switch, TabbedContent, Tree, TreeNode, Widget,
+    App, Button, ButtonVariant, Checkbox, ColumnDef, DataTable, Footer, Header, Horizontal, Input,
+    Label, ListView, Markdown, ProgressBar, RadioSet, Select, Sparkline, Switch, TabbedContent,
+    Tree, TreeNode, Vertical, Widget,
 };
 
-// ---- Inputs tab ----
+/// One tab's content. TabbedContent mounts a pane's children, not the pane
+/// itself, so each pane hands over a single container for the stylesheet to
+/// arrange.
+struct Pane(fn() -> Box<dyn Widget>);
 
-/// Inputs tab: form controls — Input, RadioSet, Checkbox, Switch, Button.
-struct InputsPane;
-
-impl Widget for InputsPane {
+impl Widget for Pane {
     fn widget_type_name(&self) -> &'static str {
-        "InputsPane"
+        "Pane"
     }
 
     fn compose(&self) -> Vec<Box<dyn Widget>> {
-        vec![
-            Box::new(Label::new("Form Controls")),
-            Box::new(Input::new("Type something...")),
-            Box::new(Input::new("email@example.com").with_validator(|v| v.contains('@'))),
-            Box::new(Checkbox::new("Enable notifications", false)),
-            Box::new(Switch::new(false)),
-            Box::new(RadioSet::new(vec![
-                "Option A".to_string(),
-                "Option B".to_string(),
-                "Option C".to_string(),
-            ])),
-            Box::new(Button::new("Submit").with_variant(ButtonVariant::Primary)),
-            Box::new(Button::new("Cancel")),
-        ]
+        vec![(self.0)()]
     }
 
     fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
 }
 
-// ---- Display tab ----
-
-/// Display tab: Label, ProgressBar, Sparkline, Markdown, Placeholder.
-struct DisplayPane;
-
-impl Widget for DisplayPane {
-    fn widget_type_name(&self) -> &'static str {
-        "DisplayPane"
-    }
-
-    fn compose(&self) -> Vec<Box<dyn Widget>> {
-        vec![
-            Box::new(Label::new("Static text via Label widget")),
-            Box::new(Label::new("Build progress: 65%")),
-            Box::new(ProgressBar::new(0.65)),
-            Box::new(Label::new("CPU activity:")),
-            Box::new(Sparkline::new(vec![
-                1.0, 3.0, 7.0, 2.0, 8.0, 4.0, 6.0, 5.0, 9.0, 3.0,
-                5.0, 7.0, 4.0, 6.0, 8.0, 3.0, 5.0, 9.0, 2.0, 7.0,
-                4.0, 6.0, 3.0, 8.0, 5.0, 7.0, 2.0, 9.0, 4.0, 6.0,
-            ])),
-            Box::new(Markdown::new("# textual-rs\n\nA **Rust** TUI framework inspired by [Textual](https://textual.textualize.io).\n\n## Features\n\n- **22** built-in widgets\n- Reactive state with signals\n- CSS styling engine\n- Cross-platform (Windows, macOS, Linux)\n\n```rust\nlet app = App::new(|| Box::new(MyScreen));\napp.run()?;\n```")),
-            Box::new(Placeholder::new()),
-        ]
-    }
-
-    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
+fn heading(text: &str) -> Box<dyn Widget> {
+    Box::new(Label::new(text).with_class("heading"))
 }
 
-// ---- Layout tab ----
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
 
-/// Layout tab: demonstrates Horizontal/Vertical containers, nested layouts, Collapsible.
-struct LayoutPane;
+// ---- Widgets tab ----
 
-impl Widget for LayoutPane {
-    fn widget_type_name(&self) -> &'static str {
-        "LayoutPane"
+fn widgets_pane() -> Box<dyn Widget> {
+    let fields = Vertical::with_children(vec![
+        heading("Input"),
+        Box::new(Input::new("Type something...")),
+        Box::new(Input::new("Email").with_value("ada@example.com")),
+        Box::new(Input::new("Password").with_password()),
+        heading("Select"),
+        Box::new(Select::new(strings(&[
+            "Rust",
+            "Python",
+            "Go",
+            "TypeScript",
+            "Zig",
+        ]))),
+    ])
+    .with_class("column");
+
+    let toggles = Vertical::with_children(vec![
+        heading("Checkbox"),
+        Box::new(Checkbox::new("Enable notifications", true)),
+        Box::new(Checkbox::new("Send usage statistics", false)),
+        heading("Switch"),
+        Box::new(
+            Horizontal::with_children(vec![
+                Box::new(Switch::new(true)),
+                Box::new(Label::new("Dark mode")),
+            ])
+            .with_class("switch-row"),
+        ),
+        Box::new(
+            Horizontal::with_children(vec![
+                Box::new(Switch::new(false)),
+                Box::new(Label::new("Airplane mode")),
+            ])
+            .with_class("switch-row"),
+        ),
+        heading("RadioSet"),
+        Box::new(RadioSet::new(strings(&["Small", "Medium", "Large"]))),
+    ])
+    .with_class("column");
+
+    let buttons = Vertical::with_children(vec![
+        heading("Button"),
+        Box::new(Button::new("Default")),
+        Box::new(Button::new("Primary").with_variant(ButtonVariant::Primary)),
+        Box::new(Button::new("Success").with_variant(ButtonVariant::Success)),
+        Box::new(Button::new("Warning").with_variant(ButtonVariant::Warning)),
+        Box::new(Button::new("Error").with_variant(ButtonVariant::Error)),
+    ])
+    .with_class("column");
+
+    Box::new(
+        Horizontal::with_children(vec![Box::new(fields), Box::new(toggles), Box::new(buttons)])
+            .with_class("pane")
+            .with_class("thirds"),
+    )
+}
+
+// ---- Borders tab ----
+
+/// Every border style, each on a Label whose class sets it.
+const BORDERS: &[(&str, &str)] = &[
+    ("ascii", "b-ascii"),
+    ("solid", "b-solid"),
+    ("round", "b-round"),
+    ("heavy", "b-heavy"),
+    ("double", "b-double"),
+    ("dashed", "b-dashed"),
+    ("tall", "b-tall"),
+    ("panel", "b-panel"),
+    ("wide", "b-wide"),
+    ("hkey", "b-hkey"),
+    ("vkey", "b-vkey"),
+    ("inner", "b-inner"),
+    ("outer", "b-outer"),
+    ("thick", "b-thick"),
+    ("block", "b-block"),
+    ("mcgugan-box", "b-mcgugan"),
+];
+
+fn borders_pane() -> Box<dyn Widget> {
+    let boxes = BORDERS
+        .iter()
+        .map(|&(name, class)| {
+            Box::new(Label::new(name).with_class("border-box").with_class(class)) as Box<dyn Widget>
+        })
+        .collect();
+    Box::new(Vertical::with_children(boxes).with_class("border-grid"))
+}
+
+// ---- Data tab ----
+
+fn data_pane() -> Box<dyn Widget> {
+    let mut table = DataTable::new(vec![
+        ColumnDef::new("Widget").with_width(14),
+        ColumnDef::new("Kind").with_width(12),
+        ColumnDef::new("Since").with_width(8),
+    ]);
+    for row in [
+        ["Button", "Control", "0.1"],
+        ["Input", "Control", "0.1"],
+        ["DataTable", "Data", "0.2"],
+        ["Tree", "Data", "0.2"],
+        ["Markdown", "Display", "0.3"],
+        ["Select", "Control", "0.3"],
+        ["Image", "Display", "0.6"],
+    ] {
+        table.add_row(row.iter().map(|s| s.to_string()).collect());
     }
 
-    fn compose(&self) -> Vec<Box<dyn Widget>> {
+    let mut src = TreeNode::with_children(
+        "src",
         vec![
-            // Three side-by-side panels showing Horizontal layout
-            Box::new(Horizontal::with_children(vec![
-                Box::new(LayoutPanel::new(
-                    "Status",
-                    vec![
-                        "CPU: 42%",
-                        "Memory: 1.2 GB",
-                        "Disk: 78%",
-                        "Network: 12 Mbps",
-                    ],
-                )),
-                Box::new(LayoutPanel::new(
-                    "Events",
-                    vec![
-                        "08:31 Deploy started",
-                        "08:32 Build complete",
-                        "08:33 Tests passed",
-                        "08:34 Deploy live",
-                    ],
-                )),
-                Box::new(LayoutPanel::new(
-                    "Config",
-                    vec![
-                        "Region: us-east-1",
-                        "Env: production",
-                        "Version: v1.1.0",
-                        "Replicas: 3",
-                    ],
-                )),
-            ])),
-            Box::new(Label::new("Progress + Sparkline:")),
-            Box::new(ProgressBar::new(0.82)),
-            Box::new(Sparkline::new(vec![
-                4.0, 7.0, 2.0, 9.0, 5.0, 8.0, 3.0, 6.0, 4.0, 7.0, 2.0, 9.0, 5.0, 8.0,
-            ])),
-            // Collapsible with interactive widgets
-            Box::new(Collapsible::new(
-                "Advanced Options",
+            TreeNode::new("app.rs"),
+            TreeNode::new("lib.rs"),
+            TreeNode::with_children(
+                "widget",
                 vec![
-                    Box::new(Checkbox::new("Enable debug logging", false)),
-                    Box::new(Checkbox::new("Verbose output", false)),
-                    Box::new(Switch::new(true)),
+                    TreeNode::new("button.rs"),
+                    TreeNode::new("input.rs"),
+                    TreeNode::new("tree_view.rs"),
                 ],
-            )),
-        ]
-    }
+            ),
+        ],
+    );
+    src.expanded = true;
+    src.children[2].expanded = true;
+    let root = TreeNode::with_children(
+        "textual-rs",
+        vec![src, TreeNode::new("Cargo.toml"), TreeNode::new("README.md")],
+    );
 
-    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
+    let left = Vertical::with_children(vec![
+        heading("DataTable"),
+        Box::new(table),
+        heading("ProgressBar"),
+        Box::new(ProgressBar::new(0.65)),
+        heading("Sparkline"),
+        Box::new(Sparkline::new(vec![
+            1.0, 3.0, 7.0, 2.0, 8.0, 4.0, 6.0, 5.0, 9.0, 3.0, 5.0, 7.0, 4.0, 6.0, 8.0, 3.0, 5.0,
+            9.0, 2.0, 7.0, 4.0, 6.0, 3.0, 8.0, 5.0, 7.0, 2.0, 9.0, 4.0, 6.0,
+        ])),
+    ])
+    .with_class("column");
+
+    let right = Vertical::with_children(vec![
+        heading("Tree"),
+        Box::new(Tree::new(root)),
+        heading("ListView"),
+        Box::new(ListView::new(strings(&[
+            "#general",
+            "#rust",
+            "#tui-dev",
+            "#announcements",
+            "#help",
+        ]))),
+    ])
+    .with_class("column");
+
+    Box::new(
+        Horizontal::with_children(vec![Box::new(left), Box::new(right)])
+            .with_class("pane")
+            .with_class("halves"),
+    )
 }
 
-/// A bordered panel with a title and text rows — used in Layout tab.
-struct LayoutPanel {
-    title: String,
-    rows: Vec<String>,
-}
+// ---- Colours tab ----
 
-impl LayoutPanel {
-    fn new(title: &str, rows: Vec<&str>) -> Self {
-        Self {
-            title: title.to_string(),
-            rows: rows.into_iter().map(|s| s.to_string()).collect(),
-        }
-    }
-}
+/// The theme's main colours, each with a darker and a lighter shade.
+const SWATCHES: &[(&str, [&str; 3])] = &[
+    ("$primary", ["sw-primary-d", "sw-primary", "sw-primary-l"]),
+    (
+        "$secondary",
+        ["sw-secondary-d", "sw-secondary", "sw-secondary-l"],
+    ),
+    ("$accent", ["sw-accent-d", "sw-accent", "sw-accent-l"]),
+    ("$success", ["sw-success-d", "sw-success", "sw-success-l"]),
+    ("$warning", ["sw-warning-d", "sw-warning", "sw-warning-l"]),
+    ("$error", ["sw-error-d", "sw-error", "sw-error-l"]),
+    ("$surface", ["sw-surface-d", "sw-surface", "sw-surface-l"]),
+    ("$panel", ["sw-panel-d", "sw-panel", "sw-panel-l"]),
+];
 
-impl Widget for LayoutPanel {
-    fn widget_type_name(&self) -> &'static str {
-        "LayoutPanel"
-    }
+const ABOUT: &str = "\
+# textual-rs
 
-    fn compose(&self) -> Vec<Box<dyn Widget>> {
-        let mut children: Vec<Box<dyn Widget>> = vec![Box::new(Label::new(&self.title))];
-        for row in &self.rows {
-            children.push(Box::new(Label::new(row)));
-        }
-        children
-    }
+A **Rust** TUI framework that looks like
+[Textual](https://textual.textualize.io).
 
-    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
-}
+## What you are looking at
 
-// ---- Interactive tab ----
+- Widgets on their **built-in** styles
+- Colours from the theme: *F5* changes it
+- Every border style Textual has
 
-/// Interactive tab: Button, ListView, DataTable, Tree, Select.
-struct InteractivePane;
+```rust
+App::new(|| Box::new(MyScreen)).run()
+```
+";
 
-impl Widget for InteractivePane {
-    fn widget_type_name(&self) -> &'static str {
-        "InteractivePane"
-    }
-
-    fn compose(&self) -> Vec<Box<dyn Widget>> {
-        let mut table = DataTable::new(vec![
-            ColumnDef::new("Name").with_width(18),
-            ColumnDef::new("Type").with_width(14),
-            ColumnDef::new("Status").with_width(10),
-        ]);
-        table.add_row(vec!["Label".into(), "Display".into(), "Stable".into()]);
-        table.add_row(vec!["Button".into(), "Interactive".into(), "Stable".into()]);
-        table.add_row(vec!["Input".into(), "Form".into(), "Stable".into()]);
-        table.add_row(vec!["ListView".into(), "List".into(), "Stable".into()]);
-        table.add_row(vec!["DataTable".into(), "Table".into(), "Stable".into()]);
-        table.add_row(vec!["Tree".into(), "Navigation".into(), "Stable".into()]);
-        table.add_row(vec!["Markdown".into(), "Display".into(), "Stable".into()]);
-        table.add_row(vec!["Switch".into(), "Toggle".into(), "Stable".into()]);
-        table.add_row(vec!["Select".into(), "Dropdown".into(), "Stable".into()]);
-
-        // Tree with a sample directory hierarchy
-        let widget_dir = TreeNode::with_children(
-            "widget/",
-            vec![
-                TreeNode::new("mod.rs"),
-                TreeNode::new("button.rs"),
-                TreeNode::new("input.rs"),
-            ],
-        );
-        let root = TreeNode::with_children(
-            "src/",
-            vec![TreeNode::new("app.rs"), TreeNode::new("lib.rs"), widget_dir],
-        );
-        let tree = Tree::new(root);
-
-        let select = Select::new(vec![
-            "Rust".to_string(),
-            "Python".to_string(),
-            "Go".to_string(),
-            "TypeScript".to_string(),
-            "Zig".to_string(),
-        ]);
-
-        vec![
-            Box::new(Button::new("Click Me").with_variant(ButtonVariant::Primary)),
-            Box::new(ListView::new(vec![
-                "#general".to_string(),
-                "#rust".to_string(),
-                "#tui-dev".to_string(),
-                "#announcements".to_string(),
-                "#help".to_string(),
-                "#off-topic".to_string(),
-                "#code-review".to_string(),
-                "#random".to_string(),
-                "#feedback".to_string(),
-                "#releases".to_string(),
-            ])),
-            Box::new(table),
-            Box::new(tree),
-            Box::new(select),
-        ]
+fn colours_pane() -> Box<dyn Widget> {
+    let mut swatches: Vec<Box<dyn Widget>> = Vec::new();
+    for (name, [darker, base, lighter]) in SWATCHES {
+        swatches.push(Box::new(Label::new("-darken-2").with_class(darker)));
+        swatches.push(Box::new(Label::new(*name).with_class(base)));
+        swatches.push(Box::new(Label::new("-lighten-2").with_class(lighter)));
     }
 
-    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
+    let colours = Vertical::with_children(vec![
+        heading("Theme colours"),
+        Box::new(Vertical::with_children(swatches).with_class("swatch-grid")),
+        heading("text-style"),
+        Box::new(
+            Horizontal::with_children(vec![
+                Box::new(Label::new("bold").with_class("t-bold")),
+                Box::new(Label::new("italic").with_class("t-italic")),
+                Box::new(Label::new("underline").with_class("t-underline")),
+                Box::new(Label::new("strike").with_class("t-strike")),
+                Box::new(Label::new("reverse").with_class("t-reverse")),
+            ])
+            .with_class("text-styles"),
+        ),
+    ])
+    .with_class("column");
+
+    let about = Vertical::with_children(vec![heading("Markdown"), Box::new(Markdown::new(ABOUT))])
+        .with_class("column");
+
+    Box::new(
+        Horizontal::with_children(vec![Box::new(colours), Box::new(about)])
+            .with_class("pane")
+            .with_class("halves"),
+    )
 }
 
 // ---- Top-level screen ----
 
-/// Root screen: Header + TabbedContent (4 tabs) + Footer.
+/// Root screen: Header, the four tabs, Footer.
 struct DemoScreen;
 
 impl Widget for DemoScreen {
@@ -257,24 +291,17 @@ impl Widget for DemoScreen {
 
     fn compose(&self) -> Vec<Box<dyn Widget>> {
         let tabbed = TabbedContent::new(
+            strings(&["Widgets", "Borders", "Data", "Colours"]),
             vec![
-                "Inputs".to_string(),
-                "Display".to_string(),
-                "Layout".to_string(),
-                "Interactive".to_string(),
-            ],
-            vec![
-                Box::new(InputsPane),
-                Box::new(DisplayPane),
-                Box::new(LayoutPane),
-                Box::new(InteractivePane),
+                Box::new(Pane(widgets_pane)),
+                Box::new(Pane(borders_pane)),
+                Box::new(Pane(data_pane)),
+                Box::new(Pane(colours_pane)),
             ],
         );
 
         vec![
-            Box::new(
-                Header::new("textual-rs demo").with_subtitle("A showcase of built-in widgets"),
-            ),
+            Box::new(Header::new("textual-rs demo").with_subtitle("F5 changes the theme")),
             Box::new(tabbed),
             Box::new(Footer),
         ]
@@ -283,7 +310,11 @@ impl Widget for DemoScreen {
     fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
 }
 
+/// The demo app, as `main` runs it and as the README's pictures are taken.
+pub fn app() -> App {
+    App::new(|| Box::new(DemoScreen)).with_css(include_str!("demo.tcss"))
+}
+
 fn main() -> anyhow::Result<()> {
-    let mut app = App::new(|| Box::new(DemoScreen)).with_css(include_str!("demo.tcss"));
-    app.run()
+    app().run()
 }

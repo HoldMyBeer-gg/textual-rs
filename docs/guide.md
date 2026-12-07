@@ -670,7 +670,7 @@ insta::assert_display_snapshot!(test_app.backend());
 
 ## Themes
 
-textual-rs ships with Python Textual's built-in themes (all but `textual-ansi`), generated from Textual's own definitions. Press **Ctrl+T** at runtime to cycle through them.
+textual-rs ships with Python Textual's built-in themes (all but `textual-ansi`), generated from Textual's own definitions. Press **F5** at runtime to cycle through them (`App::with_theme_cycle_key` changes the key).
 
 ### Built-in Themes
 
