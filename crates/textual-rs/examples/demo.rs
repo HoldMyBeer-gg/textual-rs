@@ -228,14 +228,13 @@ const SWATCHES: &[(&str, [&str; 3])] = &[
 const ABOUT: &str = "\
 # textual-rs
 
-A **Rust** TUI framework that looks like
-[Textual](https://textual.textualize.io).
+A **Rust** TUI framework that looks like [Textual](https://textual.textualize.io): the same widgets, the same themes, and stylesheets in the same `TCSS`.
 
 ## What you are looking at
 
-- Widgets on their **built-in** styles
-- Colours from the theme: *F5* changes it
-- Every border style Textual has
+- Widgets on their **built-in** styles, with nothing restyled by the demo
+- Colours from the theme: `F5` changes it, and every tab follows
+- Every border style Textual has, one `Label` to a style
 
 ```rust
 App::new(|| Box::new(MyScreen)).run()

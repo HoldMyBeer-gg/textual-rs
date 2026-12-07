@@ -274,7 +274,7 @@ static TREE_BINDINGS: &[KeyBinding] = &[
 
 impl Widget for Tree {
     /// One row for each node that is showing.
-    fn content_height(&self) -> Option<u16> {
+    fn content_height(&self, _width: u16) -> Option<u16> {
         if self.dirty.get() {
             self.rebuild_flat_entries();
         }
