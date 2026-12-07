@@ -12,10 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - The `demo` example shows the widgets on their built-in styles, in four tabs: Widgets, Borders (every border style), Data, and Colours (theme variables with their shades, `text-style`, Markdown). Its old stylesheet restyled every widget, which hid the Textual look, and its `*:focus` rule left the tab bar blank
+- `TabbedContent::panes` is an `Rc<Vec<Box<dyn Widget>>>` (was a `Vec`), so the mounted pane can share it. `TabbedContent::new` takes the same arguments
 - The `irc_demo` and `screen_stack` examples no longer restyle the built-in widgets: panes have titled borders, and the modal dims the screen beneath (`screen_stack` set `ModalScreen { background: transparent; }` before)
 
 ### Fixed
 - A Label or Switch with `width: auto` in a Horizontal is sized to its content, as in Textual. It got zero width and was not drawn, since only Button reported a content width
+- TabbedContent mounts the active pane itself, as Textual mounts a TabPane, so a rule on the pane's type (`InputsPane { padding: 1 2; }`) styles it. Only the pane's children were mounted, and the rule matched nothing
 - Tree drew every label twice (`├── app.rsapp.rs`): the guide was cut by its length in bytes, and its line-drawing characters are three bytes each
 - `text-style` on a Label does something: `Label { text-style: bold; }` was ignored, as Label took only its colours from the stylesheet
 - A `:focus` rule can turn off the default focus border of a widget with room for one (`MyView:focus { border: none; }`): the inner border was drawn regardless

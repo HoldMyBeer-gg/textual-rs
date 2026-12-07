@@ -17,22 +17,29 @@ use textual_rs::{
     Tree, TreeNode, Vertical, Widget,
 };
 
-/// One tab's content. TabbedContent mounts a pane's children, not the pane
-/// itself, so each pane hands over a single container for the stylesheet to
-/// arrange.
-struct Pane(fn() -> Box<dyn Widget>);
+/// A tab's pane: a widget of its own type, so the stylesheet can arrange it.
+macro_rules! pane {
+    ($name:ident, $children:ident) => {
+        struct $name;
 
-impl Widget for Pane {
-    fn widget_type_name(&self) -> &'static str {
-        "Pane"
-    }
+        impl Widget for $name {
+            fn widget_type_name(&self) -> &'static str {
+                stringify!($name)
+            }
 
-    fn compose(&self) -> Vec<Box<dyn Widget>> {
-        vec![(self.0)()]
-    }
+            fn compose(&self) -> Vec<Box<dyn Widget>> {
+                $children()
+            }
 
-    fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
+            fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {}
+        }
+    };
 }
+
+pane!(WidgetsPane, widgets_pane);
+pane!(BordersPane, borders_pane);
+pane!(DataPane, data_pane);
+pane!(ColoursPane, colours_pane);
 
 fn heading(text: &str) -> Box<dyn Widget> {
     Box::new(Label::new(text).with_class("heading"))
@@ -44,7 +51,7 @@ fn strings(items: &[&str]) -> Vec<String> {
 
 // ---- Widgets tab ----
 
-fn widgets_pane() -> Box<dyn Widget> {
+fn widgets_pane() -> Vec<Box<dyn Widget>> {
     let fields = Vertical::with_children(vec![
         heading("Input"),
         Box::new(Input::new("Type something...")),
@@ -95,11 +102,7 @@ fn widgets_pane() -> Box<dyn Widget> {
     ])
     .with_class("column");
 
-    Box::new(
-        Horizontal::with_children(vec![Box::new(fields), Box::new(toggles), Box::new(buttons)])
-            .with_class("pane")
-            .with_class("thirds"),
-    )
+    vec![Box::new(fields), Box::new(toggles), Box::new(buttons)]
 }
 
 // ---- Borders tab ----
@@ -124,19 +127,18 @@ const BORDERS: &[(&str, &str)] = &[
     ("mcgugan-box", "b-mcgugan"),
 ];
 
-fn borders_pane() -> Box<dyn Widget> {
-    let boxes = BORDERS
+fn borders_pane() -> Vec<Box<dyn Widget>> {
+    BORDERS
         .iter()
         .map(|&(name, class)| {
             Box::new(Label::new(name).with_class("border-box").with_class(class)) as Box<dyn Widget>
         })
-        .collect();
-    Box::new(Vertical::with_children(boxes).with_class("border-grid"))
+        .collect()
 }
 
 // ---- Data tab ----
 
-fn data_pane() -> Box<dyn Widget> {
+fn data_pane() -> Vec<Box<dyn Widget>> {
     let mut table = DataTable::new(vec![
         ColumnDef::new("Widget").with_width(14),
         ColumnDef::new("Kind").with_width(12),
@@ -203,11 +205,7 @@ fn data_pane() -> Box<dyn Widget> {
     ])
     .with_class("column");
 
-    Box::new(
-        Horizontal::with_children(vec![Box::new(left), Box::new(right)])
-            .with_class("pane")
-            .with_class("halves"),
-    )
+    vec![Box::new(left), Box::new(right)]
 }
 
 // ---- Colours tab ----
@@ -244,7 +242,7 @@ App::new(|| Box::new(MyScreen)).run()
 ```
 ";
 
-fn colours_pane() -> Box<dyn Widget> {
+fn colours_pane() -> Vec<Box<dyn Widget>> {
     let mut swatches: Vec<Box<dyn Widget>> = Vec::new();
     for (name, [darker, base, lighter]) in SWATCHES {
         swatches.push(Box::new(Label::new("-darken-2").with_class(darker)));
@@ -272,11 +270,7 @@ fn colours_pane() -> Box<dyn Widget> {
     let about = Vertical::with_children(vec![heading("Markdown"), Box::new(Markdown::new(ABOUT))])
         .with_class("column");
 
-    Box::new(
-        Horizontal::with_children(vec![Box::new(colours), Box::new(about)])
-            .with_class("pane")
-            .with_class("halves"),
-    )
+    vec![Box::new(colours), Box::new(about)]
 }
 
 // ---- Top-level screen ----
@@ -293,10 +287,10 @@ impl Widget for DemoScreen {
         let tabbed = TabbedContent::new(
             strings(&["Widgets", "Borders", "Data", "Colours"]),
             vec![
-                Box::new(Pane(widgets_pane)),
-                Box::new(Pane(borders_pane)),
-                Box::new(Pane(data_pane)),
-                Box::new(Pane(colours_pane)),
+                Box::new(WidgetsPane),
+                Box::new(BordersPane),
+                Box::new(DataPane),
+                Box::new(ColoursPane),
             ],
         );
 

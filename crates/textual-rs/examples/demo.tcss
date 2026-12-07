@@ -12,7 +12,7 @@ TabbedContent {
 
 /* ---- Panes: columns side by side ---- */
 
-.pane {
+WidgetsPane, DataPane, ColoursPane {
     layout-direction: horizontal;
     flex-grow: 1;
     padding: 1 2;
@@ -26,11 +26,11 @@ TabbedContent {
 }
 
 /* Three columns on the Widgets tab, two on the others. */
-.thirds .column {
+WidgetsPane .column {
     width: 33%;
 }
 
-.halves .column {
+DataPane .column, ColoursPane .column {
     width: 50%;
 }
 
@@ -65,7 +65,7 @@ Markdown {
 
 /* ---- Borders: one Label to a style ---- */
 
-.border-grid {
+BordersPane {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr 1fr;
     padding: 1 2;

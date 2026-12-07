@@ -4,10 +4,12 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::context::AppContext;
-use super::{Widget, WidgetId};
+use super::context_menu::ContextMenuItem;
+use super::{EventPropagation, Widget, WidgetId};
 use crate::animation::{ease_out_cubic, Tween};
 use crate::event::keybinding::KeyBinding;
 use crate::reactive::Reactive;
@@ -410,13 +412,14 @@ impl Widget for TabBar {
 
 /// A container that combines a Tabs bar with content panes, showing only the active pane.
 ///
-/// Composes the active pane's children into the widget tree so they participate
-/// in focus cycling and event dispatch. Tab switching triggers recomposition.
+/// Mounts the active pane itself, as Textual's TabPane is mounted, so a rule
+/// on the pane's own type (`InputsPane { padding: 1 2; }`) styles it. Tab
+/// switching triggers recomposition.
 pub struct TabbedContent {
     /// Tab label strings corresponding to each pane.
     pub labels: Vec<String>,
     /// Content pane widgets, one per label.
-    pub panes: Vec<Box<dyn Widget>>,
+    pub panes: Rc<Vec<Box<dyn Widget>>>,
     /// Shared active tab index — both TabbedContent and TabBar read/write this.
     pub active: std::rc::Rc<Cell<usize>>,
 }
@@ -427,7 +430,7 @@ impl TabbedContent {
         let active = std::rc::Rc::new(Cell::new(0));
         Self {
             labels,
-            panes,
+            panes: Rc::new(panes),
             active,
         }
     }
@@ -460,10 +463,13 @@ impl Widget for TabbedContent {
             last_area_x: Cell::new(0),
         }));
 
-        // Active pane's children
-        let active_idx = self.active.get();
-        if let Some(pane) = self.panes.get(active_idx) {
-            children.extend(pane.compose());
+        // The active pane, mounted as itself.
+        let index = self.active.get();
+        if index < self.panes.len() {
+            children.push(Box::new(PaneHost {
+                panes: self.panes.clone(),
+                index,
+            }));
         }
 
         children
@@ -471,5 +477,85 @@ impl Widget for TabbedContent {
 
     fn render(&self, _ctx: &AppContext, _area: Rect, _buf: &mut Buffer) {
         // Children (TabBar + pane widgets) are rendered by the framework.
+    }
+}
+
+/// Stands in the tree for one of a TabbedContent's panes, which the
+/// TabbedContent keeps: it answers to the pane's type, classes and id and
+/// hands every call on to the pane.
+struct PaneHost {
+    panes: Rc<Vec<Box<dyn Widget>>>,
+    index: usize,
+}
+
+impl PaneHost {
+    fn pane(&self) -> &dyn Widget {
+        self.panes[self.index].as_ref()
+    }
+}
+
+impl Widget for PaneHost {
+    fn render(&self, ctx: &AppContext, area: Rect, buf: &mut Buffer) {
+        self.pane().render(ctx, area, buf)
+    }
+    fn compose(&self) -> Vec<Box<dyn Widget>> {
+        self.pane().compose()
+    }
+    fn on_mount(&self, id: WidgetId) {
+        self.pane().on_mount(id)
+    }
+    fn on_mounted(&self, id: WidgetId, ctx: &AppContext) {
+        self.pane().on_mounted(id, ctx)
+    }
+    fn on_unmount(&self, id: WidgetId) {
+        self.pane().on_unmount(id)
+    }
+    fn can_focus(&self) -> bool {
+        self.pane().can_focus()
+    }
+    fn is_modal(&self) -> bool {
+        self.pane().is_modal()
+    }
+    fn widget_type_name(&self) -> &'static str {
+        self.pane().widget_type_name()
+    }
+    fn content_width(&self) -> Option<u16> {
+        self.pane().content_width()
+    }
+    fn label_area(&self, area: Rect) -> Option<Rect> {
+        self.pane().label_area(area)
+    }
+    fn classes(&self) -> &[&str] {
+        self.pane().classes()
+    }
+    fn id(&self) -> Option<&str> {
+        self.pane().id()
+    }
+    fn widget_default_css(&self) -> &'static str {
+        self.pane().widget_default_css()
+    }
+    fn on_event(&self, event: &dyn std::any::Any, ctx: &AppContext) -> EventPropagation {
+        self.pane().on_event(event, ctx)
+    }
+    fn key_bindings(&self) -> &[KeyBinding] {
+        self.pane().key_bindings()
+    }
+    fn on_action(&self, action: &str, ctx: &AppContext) {
+        self.pane().on_action(action, ctx)
+    }
+    fn border_color_override(&self) -> Option<(u8, u8, u8)> {
+        self.pane().border_color_override()
+    }
+    fn is_overlay(&self) -> bool {
+        self.pane().is_overlay()
+    }
+    fn context_menu_items(&self) -> Vec<ContextMenuItem> {
+        self.pane().context_menu_items()
+    }
+    fn click_action(&self) -> Option<&str> {
+        self.pane().click_action()
+    }
+    fn has_text_selection(&self) -> bool {
+        self.pane().has_text_selection()
     }
 }
