@@ -75,6 +75,11 @@ impl Widget for Switch {
         true
     }
 
+    /// The track: caps and a two-cell knob, eight cells in all.
+    fn content_width(&self) -> Option<u16> {
+        Some(8)
+    }
+
     fn default_css() -> &'static str
     where
         Self: Sized,
