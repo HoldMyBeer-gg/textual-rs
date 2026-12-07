@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Screenshots in the README, drawn from the examples themselves: `cargo test --test screenshots -- --ignored` opens each example under `TestApp`, drives it with keys and clicks, and writes its screen to `docs/images/` as SVG. Block, box-drawing and braille characters are drawn as shapes, so they join up in any font
 
 ### Changed
+- Dropped the unused `walkdir` dependency (cargo warned about it on every build)
 - The `demo` example shows the widgets on their built-in styles, in four tabs: Widgets, Borders (every border style), Data, and Colours (theme variables with their shades, `text-style`, Markdown). Its old stylesheet restyled every widget, which hid the Textual look, and its `*:focus` rule left the tab bar blank
 - `TabbedContent::panes` is an `Rc<Vec<Box<dyn Widget>>>` (was a `Vec`), so the mounted pane can share it. `TabbedContent::new` takes the same arguments
 - The `irc_demo` and `screen_stack` examples no longer restyle the built-in widgets: panes have titled borders, and the modal dims the screen beneath (`screen_stack` set `ModalScreen { background: transparent; }` before)

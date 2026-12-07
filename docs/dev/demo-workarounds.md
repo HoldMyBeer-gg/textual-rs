@@ -18,7 +18,7 @@ Seen but not worked around:
 
 7. TestApp writes OSC 8 hyperlink escapes to the real stdout when a screen has a Markdown link. It shows in test output.
 
-8. walkdir is an unused dependency in crates/textual-rs/Cargo.toml (cargo warns on every build).
+8. Fixed: walkdir is gone from crates/textual-rs/Cargo.toml.
 
 Already fixed on deck, uncommitted on main, each with a test. Do not redo these, pull them first:
 
