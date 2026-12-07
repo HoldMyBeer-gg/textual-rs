@@ -16,7 +16,7 @@ Seen but not worked around:
 
 6. Select, DataTable and Tree still draw the white mcgugan box. The 0.8.0 changelog says they keep it until ported.
 
-7. TestApp writes OSC 8 hyperlink escapes to the real stdout when a screen has a Markdown link. It shows in test output.
+7. Fixed: only a live terminal gets a frame's hyperlinks; TestApp leaves them queued for drain_frame_hyperlinks().
 
 8. Fixed: walkdir is gone from crates/textual-rs/Cargo.toml.
 
