@@ -144,6 +144,13 @@ pub trait Widget: 'static {
         None
     }
 
+    /// The height of this widget's content in rows, for `height: auto`
+    /// (Textual sizes such a widget to its content, plus padding and
+    /// border). `None`, the default, leaves the height to the layout.
+    fn content_height(&self) -> Option<u16> {
+        None
+    }
+
     /// Where this widget's label sits within `area` (its content area), for
     /// the default focus look of a one-row widget: the label goes on
     /// `$block-cursor-background`, as Textual's ToggleButton label does.

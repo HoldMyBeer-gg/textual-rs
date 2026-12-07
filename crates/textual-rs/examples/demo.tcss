@@ -47,18 +47,6 @@ DataPane .column, ColoursPane .column {
 
 /* ---- Data ---- */
 
-DataTable {
-    height: 11;
-}
-
-Tree {
-    height: 10;
-}
-
-ListView {
-    height: 5;
-}
-
 Markdown {
     flex-grow: 1;
 }

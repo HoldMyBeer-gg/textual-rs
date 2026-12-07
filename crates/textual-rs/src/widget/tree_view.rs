@@ -273,6 +273,14 @@ static TREE_BINDINGS: &[KeyBinding] = &[
 ];
 
 impl Widget for Tree {
+    /// One row for each node that is showing.
+    fn content_height(&self) -> Option<u16> {
+        if self.dirty.get() {
+            self.rebuild_flat_entries();
+        }
+        Some(self.flat_entries.borrow().len().min(u16::MAX as usize) as u16)
+    }
+
     fn widget_type_name(&self) -> &'static str {
         "Tree"
     }
@@ -358,6 +366,7 @@ impl Widget for Tree {
                     let new_expanded = node.expanded;
                     drop(root);
                     self.rebuild_flat_entries();
+                    ctx.request_layout();
                     if let Some(id) = self.own_id.get() {
                         if new_expanded {
                             ctx.post_message(id, messages::NodeExpanded { path });
@@ -384,6 +393,7 @@ impl Widget for Tree {
                         node.expanded = true;
                         drop(root);
                         self.rebuild_flat_entries();
+                        ctx.request_layout();
                         if let Some(id) = self.own_id.get() {
                             ctx.post_message(id, messages::NodeExpanded { path });
                         }
@@ -420,6 +430,7 @@ impl Widget for Tree {
                         node.expanded = false;
                         drop(root);
                         self.rebuild_flat_entries();
+                        ctx.request_layout();
                         if let Some(id) = self.own_id.get() {
                             ctx.post_message(id, messages::NodeCollapsed { path });
                         }

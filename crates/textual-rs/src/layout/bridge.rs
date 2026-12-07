@@ -96,6 +96,20 @@ impl TaffyBridge {
                     style.align_self = Some(taffy::style::AlignSelf::FlexStart);
                 }
             }
+            // height: auto on a widget that knows its content height: that
+            // height, plus padding and border, as in Textual.
+            let content = ctx.arena.get(id).and_then(|w| w.content_height());
+            if let (TcssDimension::Auto, Some(h), None) = (cs.height, content, &cs.dock) {
+                let [top, _, bottom, _] = cs.edges().map(|e| {
+                    if e.style == BorderStyle::None {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                });
+                let height = f32::from(h) + cs.padding.top + cs.padding.bottom + top + bottom;
+                style.size.height = taffy::style::Dimension::length(height);
+            }
             style
         } else {
             Default::default()

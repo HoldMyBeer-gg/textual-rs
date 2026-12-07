@@ -460,6 +460,10 @@ impl App {
         if self.ctx.take_classes_changed() {
             self.needs_full_sync = true;
         }
+        // A widget's content size changed (a Tree node opened).
+        if self.ctx.take_layout_requested() {
+            self.needs_full_sync = true;
+        }
     }
 
     /// Builder: parse and add a TCSS stylesheet. Parse errors are logged to stderr.

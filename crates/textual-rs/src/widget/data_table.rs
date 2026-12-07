@@ -268,6 +268,11 @@ static DATA_TABLE_BINDINGS: &[KeyBinding] = &[
 ];
 
 impl Widget for DataTable {
+    /// The header, its rule and every row.
+    fn content_height(&self) -> Option<u16> {
+        Some((self.rows.borrow().len() + 2).min(u16::MAX as usize) as u16)
+    }
+
     fn widget_type_name(&self) -> &'static str {
         "DataTable"
     }
