@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `irc_demo` and `screen_stack` examples no longer restyle the built-in widgets: panes have titled borders, and the modal dims the screen beneath (`screen_stack` set `ModalScreen { background: transparent; }` before)
 
 ### Fixed
+- A Label or Switch with `width: auto` in a Horizontal is sized to its content, as in Textual. It got zero width and was not drawn, since only Button reported a content width
 - Tree drew every label twice (`├── app.rsapp.rs`): the guide was cut by its length in bytes, and its line-drawing characters are three bytes each
 - `text-style` on a Label does something: `Label { text-style: bold; }` was ignored, as Label took only its colours from the stylesheet
 - A `:focus` rule can turn off the default focus border of a widget with room for one (`MyView:focus { border: none; }`): the inner border was drawn regardless
