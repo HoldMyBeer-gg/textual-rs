@@ -944,6 +944,9 @@ impl App {
         #[cfg(feature = "images")]
         ctx_ref.frame_images.borrow_mut().clear();
         terminal.autoresize()?;
+        // Each frame queues its own hyperlinks; a test frame's are never
+        // flushed, so the last frame's are dropped here.
+        crate::hyperlink::drain_frame_hyperlinks();
         {
             let mut frame = terminal.get_frame();
             for &sid in &screens_to_render {
@@ -997,10 +1000,10 @@ impl App {
             self.last_frame = Some(drawn?);
         }
 
-        // Flush OSC 8 hyperlink overlays to the terminal after the frame is complete.
-        // Skipped for TestBackend paths (skip_hyperlink_flush = true) so the
-        // hyperlink queue remains readable by tests via drain_frame_hyperlinks().
-        if !self.skip_hyperlink_flush {
+        // Flush OSC 8 hyperlink overlays to the terminal after the frame is
+        // complete. Only a live terminal gets them: a TestBackend frame
+        // leaves them queued, readable by tests via drain_frame_hyperlinks().
+        if self.live_terminal && !self.skip_hyperlink_flush {
             let _ = crate::hyperlink::flush_frame_hyperlinks_to_stdout();
         }
         // Copied text reaches the terminal's clipboard (OSC 52).

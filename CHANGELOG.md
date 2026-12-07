@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - TabbedContent mounts the active pane itself, as Textual mounts a TabPane, so a rule on the pane's type (`InputsPane { padding: 1 2; }`) styles it. Only the pane's children were mounted, and the rule matched nothing
 - Markdown wraps long lines at its width (a wrapped list item lines up under its text), takes the height of its wrapped text instead of collapsing to its min-height, and draws inline code on the code background without the backticks
 - DataTable, Tree and ListView with no height take their content's height, as in Textual. They collapsed to their min-height (a seven-row DataTable showed one row). A Tree grows and shrinks as its nodes open and close
+- `TestApp` no longer writes OSC 8 hyperlink escapes to the real stdout, where they showed up in test output. Only a live terminal gets them; a test frame leaves them queued for `drain_frame_hyperlinks()`, and each frame starts with an empty queue
 - Tree drew every label twice (`├── app.rsapp.rs`): the guide was cut by its length in bytes, and its line-drawing characters are three bytes each
 - `text-style` on a Label does something: `Label { text-style: bold; }` was ignored, as Label took only its colours from the stylesheet
 - A `:focus` rule can turn off the default focus border of a widget with room for one (`MyView:focus { border: none; }`): the inner border was drawn regardless
