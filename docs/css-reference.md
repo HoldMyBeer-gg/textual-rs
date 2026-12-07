@@ -595,7 +595,8 @@ RadioSet { layout-direction: vertical; }
 ScrollView { overflow: auto; }
 Select { border: mcgugan-box; height: 3; }
 Sparkline { height: 1; }
-Switch { height: 1; }
+Switch { border: tall $border-blurred; background: $surface; padding: 0 2; }
+Switch:focus { border: tall $border; background-tint: $foreground 5%; }
 Tabs { height: 1; }
 TabbedContent { min-height: 3; layout-direction: vertical; }
 TabBar { height: 1; }

@@ -9,8 +9,10 @@ use std::time::Duration;
 use super::context::AppContext;
 use super::{Widget, WidgetId};
 use crate::animation::{ease_in_out_cubic, Tween};
+use crate::css::types::PseudoClass;
 use crate::event::keybinding::KeyBinding;
 use crate::reactive::Reactive;
+use ratatui::style::Style;
 
 /// Messages emitted by a Switch.
 pub mod messages {
@@ -27,8 +29,8 @@ pub mod messages {
 
 /// A focusable switch (on/off toggle) that emits `messages::Changed`.
 ///
-/// Renders as a sliding pill-shaped toggle inspired by Python Textual's Switch widget.
-/// On: green track with knob on right. Off: dim gray track with knob on left.
+/// Drawn as Python Textual's Switch: a tall border around a four-cell slider
+/// whose thumb is at the right when on and the left when off.
 /// The knob position is animated using a Tween for smooth transitions.
 pub struct Switch {
     /// Current on/off state of the switch.
@@ -75,16 +77,20 @@ impl Widget for Switch {
         true
     }
 
-    /// The track: caps and a two-cell knob, eight cells in all.
+    /// The slider, four cells wide, as in Textual.
     fn content_width(&self) -> Option<u16> {
-        Some(8)
+        Some(4)
+    }
+
+    fn content_height(&self, _width: u16) -> Option<u16> {
+        Some(1)
     }
 
     fn default_css() -> &'static str
     where
         Self: Sized,
     {
-        "Switch { height: 1; width: 8; }"
+        "Switch { border: tall $border-blurred; background: $surface; padding: 0 2; }"
     }
 
     fn on_mount(&self, id: WidgetId) {
@@ -133,11 +139,6 @@ impl Widget for Switch {
             .map(|id| ctx.text_style(id))
             .unwrap_or_default();
 
-        // Textual-style sliding pill switch using block characters
-        let track_width = area.width.min(8) as usize;
-        let knob_width = 2;
-        let track_inner = track_width.saturating_sub(2); // inside the caps
-
         // Determine knob position from tween or final state.
         // When skip_animations is true (e.g. in tests), snap immediately to the
         // target position for deterministic rendering.
@@ -180,67 +181,118 @@ impl Widget for Switch {
             }
         }
 
-        // Colours from the theme, as Textual's Switch: the slider is
-        // $success when on and $panel when off, on $panel-darken-2. The
-        // track line sits between the slider and its background.
+        // Colours from the theme, as Textual's Switch: the thumb is
+        // $success when on and $panel when off (each a shade lighter when
+        // hovered), on $panel-darken-2.
         let theme = |name: &str, fallback: (u8, u8, u8)| match ctx.theme_color_over(name, None) {
             Some(Color::Rgb(r, g, b)) => (r, g, b),
             _ => fallback,
         };
-        let on_knob = theme("success", (0, 255, 163));
-        let off_knob = theme("panel", (120, 120, 130));
-        let bg = theme("panel-darken-2", (30, 30, 38));
-        let on_track = theme("success-darken-3", (0, 80, 50));
-        let off_track = theme("panel-lighten-1", (50, 50, 60));
+        let hovered = self.own_id.get().is_some_and(|id| {
+            ctx.pseudo_classes
+                .get(id)
+                .is_some_and(|p| p.contains(&PseudoClass::Hover))
+        });
+        let (on_bar, off_bar) = if hovered {
+            ("success-lighten-1", "panel-lighten-1")
+        } else {
+            ("success", "panel")
+        };
+        let on_bar = theme(on_bar, (78, 191, 113));
+        let off_bar = theme(off_bar, (36, 47, 56));
+        let back = theme("panel-darken-2", (0, 15, 24));
 
         let f = knob_fraction as f32;
         let lerp = |a: u8, b: u8| -> u8 { (a as f32 + (b as f32 - a as f32) * f).round() as u8 };
-        let mix = |off: (u8, u8, u8), on: (u8, u8, u8)| {
-            Color::Rgb(lerp(off.0, on.0), lerp(off.1, on.1), lerp(off.2, on.2))
-        };
-        let track_color = mix(off_track, on_track);
-        let knob_color = mix(off_knob, on_knob);
-        let track_bg = Color::Rgb(bg.0, bg.1, bg.2);
+        let bar = Color::Rgb(
+            lerp(off_bar.0, on_bar.0),
+            lerp(off_bar.1, on_bar.1),
+            lerp(off_bar.2, on_bar.2),
+        );
+        let back = Color::Rgb(back.0, back.1, back.2);
 
-        // Knob position interpolated
-        let max_knob_start = track_inner.saturating_sub(knob_width);
-        let knob_start = (knob_fraction * max_knob_start as f64).round() as usize;
-
-        let mut x = area.x;
-
-        // Left cap
-        if x < area.x + area.width {
-            let style = ratatui::style::Style::default()
-                .fg(track_color)
-                .bg(track_bg);
-            buf.set_string(x, area.y, "\u{2590}", style); // ▐
-            x += 1;
+        let row = Rect { height: 1, ..area };
+        for (i, cell) in slider_cells(row.width, knob_fraction)
+            .into_iter()
+            .enumerate()
+        {
+            let style = match cell {
+                SliderCell::Back => Style::default().bg(back),
+                SliderCell::Thumb => Style::default().bg(bar),
+                // A thumb edge part-way into a cell: the glyph's left part
+                // is drawn in its foreground.
+                SliderCell::Head(_) => Style::default().fg(back).bg(bar),
+                SliderCell::Tail(_) => Style::default().fg(bar).bg(back),
+            };
+            let glyph = match cell {
+                SliderCell::Head(c) | SliderCell::Tail(c) => c,
+                _ => ' ',
+            };
+            buf.set_string(row.x + i as u16, row.y, glyph.to_string(), style);
         }
+    }
+}
 
-        // Track interior with knob
-        for i in 0..track_inner {
-            if x >= area.x + area.width {
-                break;
-            }
-            let in_knob = i >= knob_start && i < knob_start + knob_width;
-            if in_knob {
-                let style = ratatui::style::Style::default().fg(knob_color).bg(track_bg);
-                buf.set_string(x, area.y, "\u{2588}", style); // █
-            } else {
-                let style = ratatui::style::Style::default()
-                    .fg(track_color)
-                    .bg(track_bg);
-                buf.set_string(x, area.y, "\u{2501}", style); // ━
-            }
-            x += 1;
-        }
+/// One cell of the slider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SliderCell {
+    /// The track behind the thumb.
+    Back,
+    /// A whole cell of thumb.
+    Thumb,
+    /// The thumb's left edge, part-way into the cell.
+    Head(char),
+    /// The thumb's right edge, part-way into the cell.
+    Tail(char),
+}
 
-        // Right cap
-        if x < area.x + area.width {
-            let style = ratatui::style::Style::default()
-                .fg(track_color)
-                .bg(track_bg);
-            buf.set_string(x, area.y, "\u{258C}", style); // ▌
-        }
+/// Eighths of a cell, from full to empty, for a thumb edge.
+const BARS: [char; 8] = ['▉', '▊', '▋', '▌', '▍', '▎', '▏', ' '];
+
+/// The slider as Textual draws it: a horizontal scrollbar whose thumb is
+/// half the track, at `position` from 0 (left, off) to 1 (right, on).
+/// Edges between cells are drawn in eighths, so the thumb slides smoothly.
+fn slider_cells(size: u16, position: f64) -> Vec<SliderCell> {
+    let size = usize::from(size);
+    let mut cells = vec![SliderCell::Back; size];
+    if size == 0 {
+        return cells;
+    }
+    let thumb = (size as f64 / 2.0).max(1.0);
+    let offset = (size as f64 - thumb) * position.clamp(0.0, 1.0);
+    let start = (offset * 8.0) as usize;
+    let end = start + (thumb * 8.0).ceil() as usize;
+    let (start_index, start_eighth) = (start / 8, start % 8);
+    let (end_index, end_eighth) = (end / 8, end % 8);
+    for cell in cells.iter_mut().take(end_index.min(size)).skip(start_index) {
+        *cell = SliderCell::Thumb;
+    }
+    if start_index < size && BARS[7 - start_eighth] != ' ' {
+        cells[start_index] = SliderCell::Head(BARS[7 - start_eighth]);
+    }
+    if end_index < size && BARS[7 - end_eighth] != ' ' {
+        cells[end_index] = SliderCell::Tail(BARS[7 - end_eighth]);
+    }
+    cells
+}
+
+#[cfg(test)]
+mod slider_tests {
+    use super::{slider_cells, SliderCell::*};
+
+    #[test]
+    fn the_thumb_rests_at_either_end() {
+        assert_eq!(slider_cells(4, 0.0), [Thumb, Thumb, Back, Back]);
+        assert_eq!(slider_cells(4, 1.0), [Back, Back, Thumb, Thumb]);
+    }
+
+    #[test]
+    fn part_way_the_edges_are_drawn_in_eighths() {
+        // A sixteenth of the way along, the thumb has moved an eighth of a
+        // cell: Textual's own ScrollBarRender gives these same cells.
+        assert_eq!(
+            slider_cells(4, 1.0 / 16.0),
+            [Head('▏'), Thumb, Tail('▏'), Back]
+        );
     }
 }
