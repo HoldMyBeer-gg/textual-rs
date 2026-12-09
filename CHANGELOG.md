@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
 ### Added
 - `Widget::content_height(width)`, the height-wise twin of `content_width`: a widget with `height: auto` is that tall at the width the layout gives it, plus padding and border. Taffy measures it, so wrapped text can make a widget taller. `AppContext::request_layout` asks for the layout to be worked out again when it changes
 - `life` example: Conway's Game of Life on a board with no edges (only live cells are stored), drawn with half blocks and tinted by age. Arrows pan, `i`/`o` or the mouse wheel zoom, a click toggles a cell, `g` places a Gosper glider gun

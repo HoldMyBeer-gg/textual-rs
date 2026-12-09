@@ -138,7 +138,7 @@ Or add manually to `Cargo.toml`:
 
 ```toml
 [dependencies]
-textual-rs = "0.10"
+textual-rs = "0.11"
 ```
 
 ```rust
