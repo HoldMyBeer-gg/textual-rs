@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-10
+
+### Fixed
+- A Sixel picture over a blank row in the terminal's own colours no longer leaves a stripe under it. Sixel draws in 6-pixel bands, and the last band spills into the row below; that row is sent again after each new frame so its text covers the spill, but a blank cell with no colour of its own was never sent again and kept a line of the picture's colours that changed with each frame (Konsole)
+
 ## [0.11.0] - 2026-12-09
 
 ### Added

@@ -1549,8 +1549,9 @@ mod widget {
     /// Konsole blanks the cells a Sixel picture touches to black, plus one
     /// column to its right, and the picture's last 6-pixel band can spill
     /// into the row below. Those neighbour cells already hold what belongs
-    /// there; change them by one blue (or, failing that, foreground) level so
-    /// ratatui sends them again, after the picture. Called on frames where the
+    /// there; change them by one blue (or, failing that, foreground) level,
+    /// or hide a blank in the terminal's own colours, so ratatui sends them
+    /// again, after the picture. Called on frames where the
     /// parity is set; the next new frame clears it, so they change again.
     fn resend_sixel_neighbours(buf: &mut Buffer, grid: Rect) {
         use ratatui::style::Color;
@@ -1571,6 +1572,10 @@ mod widget {
                 cell.set_bg(bg);
             } else if let Some(fg) = nudge(cell.fg) {
                 cell.set_fg(fg);
+            } else if cell.symbol() == " " {
+                // In the terminal's own colours there is no level to nudge;
+                // a hidden blank looks the same and still differs.
+                cell.modifier.insert(ratatui::style::Modifier::HIDDEN);
             }
         }
     }
@@ -2369,6 +2374,41 @@ mod widget_tests {
         img.render(&ctx, area, &mut buf);
         let (w, h) = sixel_raster(buf.cell((0, 0)).unwrap().symbol());
         assert_eq!((w, h), (110, 104));
+    }
+
+    #[test]
+    fn bare_cells_under_a_sixel_are_sent_again_after_a_new_frame() {
+        // A blank cell in the terminal's own colours has no RGB level to
+        // nudge. Left as it was, ratatui never sends it again and the band
+        // spill stays on it: a stripe of the picture's colours that changes
+        // with each frame (witt's radar loop on Konsole).
+        let ctx = sixel_ctx((11, 26));
+        let area = Rect::new(0, 0, 12, 6);
+        let buf0 = Buffer::empty(area);
+        let img =
+            Image::from_rgba(110, 104, [240, 200, 60, 255].repeat(110 * 104)).with_max_fps(None);
+        let grid = Rect::new(0, 0, 10, 4);
+        let frame = |img: &Image| {
+            let mut buf = buf0.clone();
+            img.render(&ctx, grid, &mut buf);
+            img.mend(&ctx, grid, &mut buf);
+            buf
+        };
+        let a = frame(&img);
+        img.set_rgba(110, 104, [10, 20, 200, 255].repeat(110 * 104));
+        let b = frame(&img);
+        for p in [(0, 4), (5, 4), (9, 4), (10, 0), (10, 4)] {
+            let (ca, cb) = (a.cell(p).unwrap(), b.cell(p).unwrap());
+            assert_ne!(ca, cb, "{p:?} not re-sent after the new frame");
+            // and it still looks the same: blank, in the terminal's colours
+            for c in [ca, cb] {
+                assert_eq!(c.symbol(), " ");
+                assert_eq!(
+                    (c.fg, c.bg),
+                    (ratatui::style::Color::Reset, ratatui::style::Color::Reset)
+                );
+            }
+        }
     }
 
     #[test]
